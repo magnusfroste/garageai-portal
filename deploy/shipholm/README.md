@@ -18,7 +18,8 @@ Lovable does not use any of this.
 `cron.job_run_details` to prune), run by supercronic; a job first claims its minute in
 `portal_ops.cron_runs`, so two pods that overlap in a deploy run it once. `prepare.mjs` trims
 `db/schema.sql` at build time into what an empty database is created from. `bake-modules.sh`
-downloads the functions' imports into the image at build time. `import.sh` is the one-shot
+downloads the functions' imports into the image at build time, with plain Deno (the version the
+runtime embeds) in a build stage of its own; the runtime is not started during the build. `import.sh` is the one-shot
 data import (below). The base is Debian slim with only the edge runtime's binary: 678 MB.
 
 ## Settings
