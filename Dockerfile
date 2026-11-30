@@ -30,6 +30,16 @@ RUN cp /usr/bin/caddy /caddy-plain
 
 FROM supabase/edge-runtime:v1.69.28 AS edge
 
+# The functions' imports (esm.sh, npm, deno.land) are fetched now, into the image, so a start
+# needs none of those hosts and nothing is written at run time. Plain Deno of the version the
+# runtime embeds (edge-runtime --version: deno 2.1.4); the runtime is not started in the build.
+FROM denoland/deno:debian-2.1.4 AS modules
+ENV DENO_DIR=/deno-cache
+COPY supabase/functions /app/functions
+COPY deploy/shipholm/main /app/functions/main
+COPY deploy/shipholm/bake-modules.sh /bake-modules.sh
+RUN bash /bake-modules.sh /app/functions
+
 # Debian slim with only the runtime's binary: the runtime's own image also carries a debug
 # build and math libraries the portal's functions never load (1.1 GB against 160 MB).
 FROM debian:bookworm-slim
@@ -49,12 +59,10 @@ COPY --from=web /src/deploy/shipholm/out/ /app/generated/
 COPY supabase/functions /app/functions
 COPY deploy/shipholm/main /app/functions/main
 COPY deploy/shipholm/entrypoint.sh deploy/shipholm/cron-call.sh deploy/shipholm/import.sh \
-     deploy/shipholm/bake-modules.sh deploy/shipholm/Caddyfile deploy/shipholm/crontab /app/
+     deploy/shipholm/Caddyfile deploy/shipholm/crontab /app/
 COPY db/grants.sql /app/generated/grants.sql
 RUN chmod 755 /app/*.sh && auth version && postgrest --version && caddy version && edge-runtime --version
-# The functions' imports (esm.sh, npm, deno.land) are fetched now, into the image, so a start
-# needs none of those hosts and nothing is written at run time.
-RUN /app/bake-modules.sh
+COPY --from=modules /deno-cache /app/deno-cache
 
 ENV PORT=8080 HOME=/tmp DENO_DIR=/app/deno-cache
 USER 10001:10001
