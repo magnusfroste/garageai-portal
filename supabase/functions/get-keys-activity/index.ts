@@ -42,7 +42,11 @@ Deno.serve(async req => {
     let totalPages = 1;
     do {
       const q = new URLSearchParams({ user_id: profile?.litellm_user_id || user.id, start_date: dates[0], end_date: dates[29], page_size: '100', page: String(page) });
-      const res = await fetch(`${base}/user/daily/activity?${q}`, { headers, signal: AbortSignal.timeout(10000) });
+      const url = `${base}/user/daily/activity?${q}`;
+      // The gateway's daily aggregate can take >10 s under load; allow more time and one retry on timeout.
+      const res = await fetch(url, { headers, signal: AbortSignal.timeout(25000) })
+        .catch(e => { if ((e as Error)?.name !== 'TimeoutError') throw e; return fetch(url, { headers, signal: AbortSignal.timeout(25000) }); })
+        .catch(e => { throw (e as Error)?.name === 'TimeoutError' ? new Error('The gateway is slow right now; key consumption could not be loaded. Please try again shortly.') : e; });
       if (!res.ok) throw new Error(`Could not load key consumption (gateway ${res.status})`);
       const payload = await res.json();
       if (!Array.isArray(payload.results)) throw new Error('Gateway returned an invalid activity response');
