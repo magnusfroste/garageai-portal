@@ -1,5 +1,7 @@
 # Roadmap
 
+- [ ] Starter credit: zero-credit signup, protected once-only claim and five/hour guard, Turnstile card and signup copy, tests and deployment.
+
 - [x] Whole-pool Auto entries: migration 0102 verified, expansion/dedupe/weights and admin picker/member details; 25 focused tests pass, desktop/mobile isolated add/change/readback passes; 17 importing functions deployed; publication requested. Existing saved single entries unchanged.
 - [ ] Whole-pool Auto real-account save/readback — blocked: requester has no matching app account; isolated UI and repository tests passed without altering live entries.
 

@@ -223,9 +223,9 @@ const Auth = () => {
                     <Input id="signup-password" type="password" placeholder="••••••••" value={password} onChange={(e) => setPassword(e.target.value)} required disabled={isLoading} />
                   </div>
                   <div className="bg-accent/10 border border-accent/20 rounded-lg p-4 space-y-2">
-                      {starterCredit > 0 && <p className="text-sm font-semibold text-accent">{t("Starter credit included:")}</p>}
+                      {starterCredit > 0 && <p className="text-sm font-semibold text-accent">{t("Starter credit:")}</p>}
                     <ul className="text-sm space-y-1 text-muted-foreground">
-                       {starterCredit > 0 && <li>{t("• {amount} USD in credits", { amount: starterCredit })}</li>}
+                       {starterCredit > 0 && <li>{t("• {amount} USD free credit after a quick human check", { amount: starterCredit })}</li>}
                        <li>{t("• All available models")}</li>
                        <li>{t("• No credit card required")}</li>
                     </ul>

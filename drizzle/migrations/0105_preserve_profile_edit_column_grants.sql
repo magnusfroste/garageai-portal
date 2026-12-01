@@ -1,0 +1,1 @@
+GRANT UPDATE (full_name, company, signup_intent, onboarding_done, preferred_language, first_goal, first_goal_at, first_goal_asked, mail_opt_out_at, mail_language) ON public.profiles TO authenticated;

@@ -11,6 +11,7 @@ import { TermsAcceptDialog } from "@/views/Account/components/TermsAcceptDialog"
 import { FIRST_CHAT_PATH } from "@/models/services/firstChatService";
 import { firstGoalRoute, type FirstGoal } from "@/models/services/firstGoal";
 import { FirstGoalQuestion } from "./FirstGoalQuestion";
+import { StarterCreditCard } from "@/views/Dashboard/components/StarterCreditCard";
 
 import { t } from "@/i18n";
 export const OnboardingPage = () => {
@@ -32,6 +33,7 @@ export const OnboardingPage = () => {
     <main className="min-h-screen flex items-center justify-center p-4">
       <div className="w-full max-w-4xl space-y-8">
         <AccountTermsBanner /><TermsAcceptDialog />
+        <StarterCreditCard />
         <div className="text-center space-y-2">
           <h1 className="text-3xl font-bold">{t("What do you want to do?")}</h1>
           <p className="text-muted-foreground">{t("Pick a starting point. You can always use both later.")}</p>

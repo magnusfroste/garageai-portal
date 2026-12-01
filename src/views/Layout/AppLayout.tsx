@@ -10,6 +10,7 @@ import { useProfile } from "@/hooks/useProfile";
 import { useDefaultKey } from "@/hooks/useDefaultKey";
 import { useBuyerFirstRequest } from "@/hooks/useBuyerFirstRequest";
 import { ShowKeyOnceDialog } from "@/views/Dashboard/components/ShowKeyOnceDialog";
+import { StarterCreditCard } from "@/views/Dashboard/components/StarterCreditCard";
 import { useUserBudget } from "@/hooks/useUserBudget";
 import { AppSidebar } from "./AppSidebar";
 import { GlobalSearch } from "./GlobalSearch";
@@ -44,7 +45,7 @@ const SignedInLayout = () => {
   const { checkAuth, signOut } = useAuth();
   const navigate = useNavigate();
   const { profile } = useProfile();
-  const { budget } = useUserBudget();
+  const { budget, refetch: refreshBudget } = useUserBudget();
   useLitellmUser();
   const defaultKey = useDefaultKey(profile);
   const location = useLocation();
@@ -120,6 +121,9 @@ const SignedInLayout = () => {
           {!inlineTerms && <AccountTermsBanner />}<TermsAcceptDialog />
           <ShowKeyOnceDialog title={t("Your API key")} keyValue={inlineKey ? null : defaultKey.created?.key ?? null} onClose={defaultKey.dismiss} />
           <main className="flex-1 overflow-auto">
+            {["/dashboard", "/dashboard/chat", "/dashboard/credits", "/connect", "/dashboard/connect", "/dashboard/offer"].includes(location.pathname) && (
+              <div className="px-4 pt-4"><StarterCreditCard onClaimed={refreshBudget} /></div>
+            )}
             <Outlet context={{ defaultKey }} />
           </main>
         </div>

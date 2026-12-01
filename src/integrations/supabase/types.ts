@@ -2130,6 +2130,7 @@ export type Database = {
           preferred_language: string
           purchased_credits_usd: number
           signup_intent: string | null
+          starter_credit_claimed_at: string | null
           starting_credit_usd: number
           terms_accepted_at: string | null
           terms_notice_dismissed_version: string | null
@@ -2158,6 +2159,7 @@ export type Database = {
           preferred_language?: string
           purchased_credits_usd?: number
           signup_intent?: string | null
+          starter_credit_claimed_at?: string | null
           starting_credit_usd?: number
           terms_accepted_at?: string | null
           terms_notice_dismissed_version?: string | null
@@ -2185,6 +2187,7 @@ export type Database = {
           preferred_language?: string
           purchased_credits_usd?: number
           signup_intent?: string | null
+          starter_credit_claimed_at?: string | null
           starting_credit_usd?: number
           terms_accepted_at?: string | null
           terms_notice_dismissed_version?: string | null
@@ -2219,6 +2222,22 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      starter_credit_attempts: {
+        Row: {
+          attempted_at: string[]
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          attempted_at?: string[]
+          user_id: string
+        }
+        Update: {
+          attempted_at?: string[]
+          user_id?: string
+        }
+        Relationships: []
       }
       support_messages: {
         Row: {
@@ -2433,6 +2452,43 @@ export type Database = {
           credits_added: number
           total_budget: number
         }[]
+      }
+      claim_starter_credit: {
+        Args: { p_user_id: string }
+        Returns: {
+          chat_sync: boolean
+          chat_sync_answered_at: string | null
+          company: string | null
+          connect_page_seen_at: string | null
+          created_at: string
+          default_key_at: string | null
+          email: string
+          first_goal: string | null
+          first_goal_asked: boolean
+          first_goal_at: string | null
+          full_name: string | null
+          id: string
+          litellm_user_id: string | null
+          mail_language: string
+          mail_opt_out_at: string | null
+          mail_test: boolean
+          onboarding_done: boolean
+          preferred_language: string
+          purchased_credits_usd: number
+          signup_intent: string | null
+          starter_credit_claimed_at: string | null
+          starting_credit_usd: number
+          terms_accepted_at: string | null
+          terms_notice_dismissed_version: string | null
+          terms_version: string | null
+          updated_at: string
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "profiles"
+          isOneToOne: false
+          isSetofReturn: true
+        }
       }
       dismiss_account_terms_notice: {
         Args: { _version: string }
@@ -2758,6 +2814,7 @@ export type Database = {
           litellm_token: string
         }[]
       }
+      starter_credit_attempt: { Args: { p_user_id: string }; Returns: boolean }
       support_availability: { Args: Record<PropertyKey, never>; Returns: Json }
       support_claim_prompt: {
         Args: Record<PropertyKey, never>
