@@ -11,11 +11,24 @@ export interface ClaimAccount {
   emailConfirmedAt: string | null;
 }
 
+export interface DisposableDeletionGuard {
+  purchasedCredits: number | null;
+  createdAt: string;
+  gatewayUserId: string;
+  isAdmin: boolean;
+  ownsGarage: boolean;
+  hasUsage: boolean;
+}
+
 export interface ClaimDependencies {
   secret?: string;
   authenticate: (jwt: string) => Promise<string | null>;
   amount: () => Promise<number>;
   account: (userId: string) => Promise<ClaimAccount | null>;
+  deletionGuard: (userId: string) => Promise<DisposableDeletionGuard | null>;
+  deleteGatewayUser: (gatewayUserId: string) => Promise<number>;
+  deleteAuthUser: (userId: string) => Promise<void>;
+  now: () => number;
   disposableDomains: () => Promise<Set<string>>;
   resolveMx: (domain: string) => Promise<string[]>;
   ipAlreadyClaimed: (ipHash: string) => Promise<boolean>;
@@ -54,6 +67,41 @@ export async function handleClaim(req: Request, deps: ClaimDependencies): Promis
     console.log(`Starter credit refused for ${userId}: ${reason}`);
     return { status: 403, body: { ...NOT_ELIGIBLE_BODY } };
   };
+  const refuseDisposable = async (userId: string, domain: string, reason: string) => {
+    const response = refuse(userId, reason);
+    let guard: DisposableDeletionGuard | null;
+    try {
+      guard = await deps.deletionGuard(userId);
+    } catch {
+      console.log("disposable but kept: deletion guard lookup failed");
+      return response;
+    }
+    const age = guard ? deps.now() - Date.parse(guard.createdAt) : NaN;
+    const keepReason = !guard ? "profile missing"
+      : guard.purchasedCredits !== null && guard.purchasedCredits !== 0 ? "purchased credits"
+      : !Number.isFinite(age) || age < 0 || age >= 7 * 24 * 60 * 60 * 1000 ? "account not less than 7 days old"
+      : guard.isAdmin ? "admin account"
+      : guard.ownsGarage ? "garage owner"
+      : guard.hasUsage ? "account has token usage"
+      : null;
+    if (keepReason || !guard) {
+      console.log(`disposable but kept: ${keepReason}`);
+      return response;
+    }
+    try {
+      const status = await deps.deleteGatewayUser(guard.gatewayUserId);
+      if (status !== 200 && status !== 404) console.log(`starter credit: gateway deletion failed for ${userId} (HTTP ${status})`);
+    } catch {
+      console.log(`starter credit: gateway deletion failed for ${userId}`);
+    }
+    try {
+      await deps.deleteAuthUser(userId);
+      console.log(`starter credit: deleted disposable account ${userId} (${domain}, ${reason})`);
+    } catch {
+      console.log(`starter credit: auth deletion failed for ${userId}`);
+    }
+    return response;
+  };
   if (req.method !== "POST") return error(405, "Method not allowed");
   const authorization = req.headers.get("Authorization");
   if (!authorization?.startsWith("Bearer ")) return error(401, "Unauthorized");
@@ -69,8 +117,8 @@ export async function handleClaim(req: Request, deps: ClaimDependencies): Promis
   if (!domain || !account.email?.includes("@")) return refuse(userId, "account email has no domain");
 
   const blockedDomains = await deps.disposableDomains();
-  if (domainIsListed(domain, blockedDomains)) return refuse(userId, "disposable email domain");
-  if (EXTRA_BLOCKED_DOMAINS.includes(domain)) return refuse(userId, "extra blocked email domain");
+  if (domainIsListed(domain, blockedDomains)) return refuseDisposable(userId, domain, "disposable email domain");
+  if (EXTRA_BLOCKED_DOMAINS.includes(domain)) return refuseDisposable(userId, domain, "extra blocked email domain");
 
   let exchanges: string[] = [];
   try {
@@ -81,7 +129,7 @@ export async function handleClaim(req: Request, deps: ClaimDependencies): Promis
   if (exchanges.some(exchange => {
     const host = exchange.toLowerCase().replace(/\.$/, "");
     return BLOCKED_MX_SUFFIXES.some(suffix => host === suffix || host.endsWith(`.${suffix}`));
-  })) return refuse(userId, "blocked mail exchange");
+  })) return refuseDisposable(userId, domain, "blocked mail exchange");
 
   const ip = requestIp(req);
   let ipHash: string | null = null;

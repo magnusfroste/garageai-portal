@@ -18,6 +18,7 @@
 - The portal is English only: keep `t()` (`src/i18n`) as a pass-through for English source strings, with no locales, switcher or language detection; site_settings and mail templates are read in English only.
 - Grant purchased credits through one idempotent shared claim path; total budget = starting credit + purchased credits.
 - Signup starts with zero credit; claim-starter-credit verifies Turnstile, uses service-only atomic claim/rate-limit RPCs, and imports the unchanged gateway user helper; the public default-budget setting supplies the claim amount.
+- Disposable-account cleanup stays inside claim-starter-credit with injectable guards/deleters; guard lookup failures retain accounts, and gateway deletion is best-effort before auth deletion, keeping refusals indistinguishable.
 - Share the browser-link connection view across current and former wizard URLs; advanced token renewal uses Bridge credentials only, so portal connection stays independent of legacy scripts.
 - Gateway health owns live availability. Market routes require offers/tests; owner `mine/` routes use heartbeat inventory independently of market visibility/pause, with shared private planning and gateway access checks.
 - Audit garage price changes with an atomic database trigger, then reconcile both token prices; statements always sum recorded request spend to keep historical rates.

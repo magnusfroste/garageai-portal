@@ -7,13 +7,17 @@ const request = (token: unknown = "turnstile-token", jwt = "verified-jwt", heade
   method: "POST", headers: { Authorization: `Bearer ${jwt}`, "Content-Type": "application/json", ...headers }, body: JSON.stringify({ token }),
 });
 function fixture() {
-  const calls = { claims: [] as string[], sync: [] as ClaimedProfile[], attempts: 0, verifies: 0, ipChecks: 0, ipRecords: [] as string[] };
+  const calls = { claims: [] as string[], sync: [] as ClaimedProfile[], attempts: 0, verifies: 0, ipChecks: 0, ipRecords: [] as string[], deletions: [] as string[] };
   let claimed = false;
   const deps: ClaimDependencies = {
     secret: "test-only-secret",
     authenticate: async jwt => jwt === "verified-jwt" ? "account-a" : null,
     amount: async () => 5,
     account: async () => ({ email: "person@example.com", emailConfirmedAt: "2026-12-01T00:00:00Z" }),
+    now: () => Date.parse("2026-12-02T02:51:00Z"),
+    deletionGuard: async () => ({ purchasedCredits: 0, createdAt: "2026-12-01T00:00:00Z", gatewayUserId: "gateway-a", isAdmin: false, ownsGarage: false, hasUsage: false }),
+    deleteGatewayUser: async id => { calls.deletions.push(`gateway:${id}`); return 200; },
+    deleteAuthUser: async id => { calls.deletions.push(`auth:${id}`); },
     disposableDomains: async () => new Set<string>(),
     resolveMx: async () => [],
     ipAlreadyClaimed: async () => { calls.ipChecks++; return false; },
@@ -115,6 +119,7 @@ test("a listed disposable domain is refused without recording an attempt", async
   await expectRefusal(deps);
   expect(calls.attempts).toBe(0);
   expect(calls.verifies).toBe(0);
+  expect(calls.deletions).toEqual(["gateway:gateway-a", "auth:account-a"]);
 });
 
 test("a parent-domain blocklist match is refused", async () => {
@@ -123,6 +128,7 @@ test("a parent-domain blocklist match is refused", async () => {
   deps.disposableDomains = async () => new Set(["b.example.com"]);
   await expectRefusal(deps);
   expect(calls.attempts).toBe(0);
+  expect(calls.deletions).toEqual(["gateway:gateway-a", "auth:account-a"]);
 });
 
 test("an explicitly blocked domain is refused", async () => {
@@ -130,6 +136,7 @@ test("an explicitly blocked domain is refused", async () => {
   deps.account = async () => ({ email: "person@rurasa.my.id", emailConfirmedAt: "2026-12-01T00:00:00Z" });
   await expectRefusal(deps);
   expect(calls.verifies).toBe(0);
+  expect(calls.deletions).toEqual(["gateway:gateway-a", "auth:account-a"]);
 });
 
 test("a blocked MX suffix is refused", async () => {
@@ -138,6 +145,7 @@ test("a blocked MX suffix is refused", async () => {
   await expectRefusal(deps);
   expect(calls.attempts).toBe(0);
   expect(calls.verifies).toBe(0);
+  expect(calls.deletions).toEqual(["gateway:gateway-a", "auth:account-a"]);
 });
 
 test("DNS failure does not block an otherwise eligible claim", async () => {
@@ -190,3 +198,88 @@ test("claim card is eligible only for unclaimed accounts with a positive default
   expect(starterCreditService.eligible(undefined, 5)).toBe(false);
   expect(starterCreditService.eligible(null, 0)).toBe(false);
 });
+
+for (const [name, overrides] of [
+  ["purchased credits", { purchasedCredits: 1 }],
+  ["older than seven days", { createdAt: "2026-11-24T00:00:00Z" }],
+  ["exactly seven days old", { createdAt: "2026-11-25T02:51:00Z" }],
+  ["admin", { isAdmin: true }],
+  ["garage owner", { ownsGarage: true }],
+  ["token usage", { hasUsage: true }],
+] as const) {
+  test(`disposable account with ${name} is kept`, async () => {
+    const { deps, calls } = fixture();
+    const original = deps.deletionGuard;
+    deps.deletionGuard = async id => {
+      const guard = await original(id);
+      return guard ? { ...guard, ...overrides } : null;
+    };
+    deps.disposableDomains = async () => new Set(["example.com"]);
+    await expectRefusal(deps);
+    expect(calls.deletions).toEqual([]);
+    expect(calls.attempts).toBe(0);
+  });
+}
+
+test("null purchased credits permit disposable deletion", async () => {
+  const { deps, calls } = fixture();
+  const original = deps.deletionGuard;
+  deps.deletionGuard = async id => {
+    const guard = await original(id);
+    return guard ? { ...guard, purchasedCredits: null } : null;
+  };
+  deps.disposableDomains = async () => new Set(["example.com"]);
+  await expectRefusal(deps);
+  expect(calls.deletions).toEqual(["gateway:gateway-a", "auth:account-a"]);
+});
+
+for (const status of [200, 404, 500]) {
+  test(`gateway deletion HTTP ${status} still proceeds to auth deletion`, async () => {
+    const { deps, calls } = fixture();
+    deps.disposableDomains = async () => new Set(["example.com"]);
+    deps.deleteGatewayUser = async id => { calls.deletions.push(`gateway:${id}`); return status; };
+    await expectRefusal(deps);
+    expect(calls.deletions).toEqual(["gateway:gateway-a", "auth:account-a"]);
+  });
+}
+
+test("gateway exception still proceeds to auth deletion", async () => {
+  const { deps, calls } = fixture();
+  deps.disposableDomains = async () => new Set(["example.com"]);
+  deps.deleteGatewayUser = async id => { calls.deletions.push(`gateway:${id}`); throw new Error("timeout"); };
+  await expectRefusal(deps);
+  expect(calls.deletions).toEqual(["gateway:gateway-a", "auth:account-a"]);
+});
+
+test("auth deletion failure preserves the refusal", async () => {
+  const { deps, calls } = fixture();
+  deps.disposableDomains = async () => new Set(["example.com"]);
+  deps.deleteAuthUser = async id => { calls.deletions.push(`auth:${id}`); throw new Error("failed"); };
+  await expectRefusal(deps);
+  expect(calls.deletions).toEqual(["gateway:gateway-a", "auth:account-a"]);
+});
+
+test("guard lookup failure keeps the disposable account", async () => {
+  const { deps, calls } = fixture();
+  deps.disposableDomains = async () => new Set(["example.com"]);
+  deps.deletionGuard = async () => { throw new Error("lookup failed"); };
+  await expectRefusal(deps);
+  expect(calls.deletions).toEqual([]);
+});
+
+for (const reason of ["unconfirmed", "IP", "zero amount", "rate limit", "Turnstile"] as const) {
+  test(`${reason} refusal never checks deletion guards or deletes`, async () => {
+    const { deps, calls } = fixture();
+    let guardChecks = 0;
+    deps.deletionGuard = async () => { guardChecks++; throw new Error("must not run"); };
+    if (reason === "unconfirmed") deps.account = async () => ({ email: "person@rurasa.my.id", emailConfirmedAt: null });
+    if (reason === "IP") deps.ipAlreadyClaimed = async () => true;
+    if (reason === "zero amount") deps.amount = async () => 0;
+    if (reason === "rate limit") deps.attempt = async () => false;
+    if (reason === "Turnstile") deps.verify = async () => false;
+    const result = await handleClaim(request("token", "verified-jwt", { "cf-connecting-ip": "203.0.113.10" }), deps);
+    expect(result.status).toBe(reason === "rate limit" ? 429 : reason === "Turnstile" ? 400 : 403);
+    expect(calls.deletions).toEqual([]);
+    expect(guardChecks).toBe(0);
+  });
+}

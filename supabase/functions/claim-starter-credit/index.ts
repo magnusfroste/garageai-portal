@@ -3,6 +3,7 @@ import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { isIP } from "node:net";
 import { callerAddress } from "../_shared/callerAddress.ts";
 import { ensureLiteLLMUser } from "../_shared/litellmUsers.ts";
+import { getProxyBaseUrl } from "../_shared/proxyConfig.ts";
 import { handleClaim } from "./handler.ts";
 
 const BLOCKLIST_URL = "https://raw.githubusercontent.com/disposable-email-domains/disposable-email-domains/main/disposable_email_blocklist.conf";
@@ -81,6 +82,45 @@ Deno.serve(async req => {
         const { data, error } = await admin.auth.admin.getUserById(userId);
         if (error || !data.user) return null;
         return { email: data.user.email ?? null, emailConfirmedAt: data.user.email_confirmed_at ?? null };
+      },
+      now: Date.now,
+      deletionGuard: async userId => {
+        const [profile, account, roles, garages, usage] = await Promise.all([
+          admin.from("profiles").select("purchased_credits_usd, litellm_user_id").eq("id", userId).maybeSingle(),
+          admin.auth.admin.getUserById(userId),
+          admin.from("user_roles").select("user_id").eq("user_id", userId).eq("role", "admin").limit(1),
+          admin.from("garages").select("id").eq("operator_id", userId).limit(1),
+          admin.from("token_usage").select("id").eq("user_id", userId).limit(1),
+        ]);
+        if (profile.error || account.error || roles.error || garages.error || usage.error) {
+          throw new Error("Deletion guard lookup failed");
+        }
+        if (!profile.data || !account.data.user) return null;
+        return {
+          purchasedCredits: profile.data.purchased_credits_usd === null ? null : Number(profile.data.purchased_credits_usd),
+          createdAt: account.data.user.created_at,
+          gatewayUserId: profile.data.litellm_user_id || userId,
+          isAdmin: (roles.data?.length ?? 0) > 0,
+          ownsGarage: (garages.data?.length ?? 0) > 0,
+          hasUsage: (usage.data?.length ?? 0) > 0,
+        };
+      },
+      deleteGatewayUser: async gatewayUserId => {
+        const masterKey = Deno.env.get("LITELLM_MASTER_KEY");
+        if (!masterKey) throw new Error("Gateway credentials unavailable");
+        const base = await getProxyBaseUrl(admin);
+        const response = await fetch(`${base}/user/delete`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${masterKey}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ user_ids: [gatewayUserId] }),
+          signal: AbortSignal.timeout(10_000),
+        });
+        await response.body?.cancel();
+        return response.status;
+      },
+      deleteAuthUser: async userId => {
+        const { error } = await admin.auth.admin.deleteUser(userId);
+        if (error) throw new Error("Auth deletion failed");
       },
       disposableDomains: disposableDomainList,
       resolveMx,
