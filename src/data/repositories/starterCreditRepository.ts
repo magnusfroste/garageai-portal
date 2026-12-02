@@ -11,7 +11,8 @@ export const starterCreditRepository = {
     if (error) {
       const response = error.context instanceof Response ? error.context : null;
       const body = response ? await response.json().catch(() => null) : null;
-      throw new Error(typeof body?.error === "string" ? body.error : "Starter credit is temporarily unavailable");
+      const message = body?.error === "not_eligible" && typeof body?.message === "string" ? body.message : body?.error;
+      throw new Error(typeof message === "string" ? message : "Starter credit is temporarily unavailable");
     }
     if (data?.error) throw new Error(data.error);
     return data;

@@ -2239,6 +2239,25 @@ export type Database = {
         }
         Relationships: []
       }
+      starter_credit_ip_claims: {
+        Row: {
+          claimed_at: string
+          ip_hash: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          claimed_at?: string
+          ip_hash: string
+          user_id: string
+        }
+        Update: {
+          claimed_at?: string
+          ip_hash?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       support_messages: {
         Row: {
           body: string

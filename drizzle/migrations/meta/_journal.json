@@ -743,6 +743,20 @@
       "when": 1796169157093,
       "tag": "0105_preserve_profile_edit_column_grants",
       "breakpoints": true
+    },
+    {
+      "idx": 106,
+      "version": "7",
+      "when": 1796177656197,
+      "tag": "0106_starter_credit_ip_claims",
+      "breakpoints": true
+    },
+    {
+      "idx": 107,
+      "version": "7",
+      "when": 1796177736889,
+      "tag": "0107_lock_down_starter_credit_ip_claims",
+      "breakpoints": true
     }
   ]
 }

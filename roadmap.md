@@ -1,5 +1,6 @@
 # Roadmap
 
+- [x] Harden starter-credit claims with confirmed-email, disposable-domain/MX and hashed-IP checks; paused-credit UI already hidden at amount 0; 19 focused tests pass; migrations 0106/0107 and claim-starter-credit deployed.
 - [x] Starter credit: zero-credit signup, protected once-only claim and five/hour guard, Turnstile card and signup copy; 9 claim tests pass, claim-starter-credit deployed.
 - [ ] Starter credit real signed-in Turnstile claim — blocked: no matching app account and test-account creation failed.
 
