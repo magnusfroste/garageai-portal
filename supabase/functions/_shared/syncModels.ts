@@ -70,12 +70,10 @@ export async function syncGarageModelEligibility(
         }
       }
     }
-    // Inventory removed entirely: preserve history/admin decisions, but never list the orphan.
+    // Gone from both inventory and LiteLLM: remove orphans, except retained admin blocks.
     for (const row of rows.filter((r) => r.garage === g.name && !handled.has(r.id) && /__(dedicated|pool)$/.test(r.id))) {
-      const next = garageModelEligibility(undefined, g, row);
-      if (next.enabled !== row.enabled || next.disabled_reason !== row.disabled_reason) {
-        await admin.from("curated_models").update(next).eq("id", row.id).or("disabled_reason.is.null,disabled_reason.neq.admin");
-      }
+      if (row.disabled_reason === "admin") continue;
+      await admin.from("curated_models").delete().eq("id", row.id);
     }
   }
   return sellable;
@@ -249,8 +247,19 @@ export async function syncModels(admin: SupabaseClient, opts: SyncOptions): Prom
   if (inventoryError) throw new Error(`Failed to load model offers: ${inventoryError.message}`);
   // Absence from LiteLLM is technical health, never evidence of an operator offer.
   {
+    const nameById = new Map(routingGarages.map((g) => [g.id, g.name]));
+    const inventoryIds = new Set<string>();
+    for (const r of (inventory || []) as OfferInventory[]) {
+      const garageName = nameById.get(r.garage_id);
+      if (garageName) for (const tier of ["dedicated", "pool"] as const) inventoryIds.add(deploymentId(garageName, r.model, tier));
+    }
     const orphans = ((existing || []) as Row[]).filter((r) => !liveIds.has(r.id) && r.id !== AUTO_CATALOG_ID && /__(dedicated|pool)$/.test(r.id));
-    const idle = orphans.map((r) => r.id);
+    const gone = orphans.filter((r) => !inventoryIds.has(r.id) && r.disabled_reason !== "admin").map((r) => r.id);
+    const idle = orphans.filter((r) => inventoryIds.has(r.id)).map((r) => r.id);
+    if (gone.length) {
+      const { count } = await admin.from("curated_models").delete({ count: "exact" }).in("id", gone);
+      deleted += count ?? 0;
+    }
     if (idle.length) await admin.from("curated_models").update({ status: "unhealthy" }).in("id", idle);
   }
   const { data: eligibilityRows } = await admin.from("curated_models").select("id, garage, enabled, disabled_reason");

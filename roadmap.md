@@ -1,5 +1,7 @@
 # Roadmap
 
+- [x] Restore garage-block recovery and orphan catalogue cleanup; migration 0109 verified with zero stranded rows; 16 affected functions deployed; 36 focused tests pass; full suite 555 pass/1 skip with the same 4 existing failures and 1 startup error.
+
 - [x] Fix catalogue/Auto offer eligibility and admin/test precedence; migration 0108 verified (seven not_offered, Qwen dedicated admin retained); 16 affected functions deployed; 33 focused tests pass; full suite 552 pass/1 skip/4 existing failures/1 startup error; public catalogue loads without errors. Manual live sync unavailable (no signed-in admin); existing disabled-row health remains until next sync.
 
 - [x] Guarded disposable-account cleanup in claim-starter-credit deployed; 37 focused tests pass, full suite 542 pass/1 skip with 4 existing failures and 1 startup error; shared helpers unchanged, no test users or live account deletions during verification.

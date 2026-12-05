@@ -19,8 +19,8 @@ export function garageModelEligibility(
   passed?: boolean,
 ): { enabled: boolean; disabled_reason: string | null } {
   if (current.disabled_reason === "admin") return { enabled: false, disabled_reason: "admin" };
+  if (garage.disabled || garage.paused_by_admin) return { enabled: false, disabled_reason: "paused" };
   if (!model?.offered || !model.installed) return { enabled: false, disabled_reason: "not_offered" };
-  if (garage.disabled || garage.paused_by_admin) return { ...current, enabled: false };
   if (!isGarageModelOffered(model) || garage.paused_at || garage.agent_state) return { enabled: false, disabled_reason: "paused" };
   if (passed === false) return { enabled: false, disabled_reason: "failed_test" };
   if (current.disabled_reason === "not_offered" || current.disabled_reason === "paused" || (current.disabled_reason === "failed_test" && passed === true)) {

@@ -13,12 +13,19 @@ function fixture(reason: string | null = null) {
   const writes: object[] = [];
   const admin = { from(table: string) {
     expect(table).toBe("curated_models");
-    let value: object = {}, id = "";
-    const q = { update(v: object) { value = v; writes.push(v); return q; }, eq(key: string, v: string) { if (key === "id") id = v; return q; }, or() { return q; }, then(resolve: (v: unknown) => unknown) {
-      const row = rows.find(r => r.id === id);
-      if (row && row.disabled_reason !== "admin") Object.assign(row, value);
-      return Promise.resolve({ error: null }).then(resolve);
-    } };
+    let value: object = {}, id = "", deleting = false;
+    const q = {
+      update(v: object) { value = v; writes.push(v); deleting = false; return q; },
+      delete() { deleting = true; return q; },
+      eq(key: string, v: string) { if (key === "id") id = v; return q; },
+      or() { return q; },
+      then(resolve: (v: unknown) => unknown) {
+        const index = rows.findIndex(r => r.id === id);
+        if (deleting) { if (index >= 0) rows.splice(index, 1); }
+        else if (index >= 0 && rows[index].disabled_reason !== "admin") Object.assign(rows[index], value);
+        return Promise.resolve({ error: null }).then(resolve);
+      },
+    };
     return q;
   } };
   const sync = (g = garage) => syncGarageModelEligibility(admin as never, [g], inventory, rows, tests);
@@ -28,6 +35,7 @@ function fixture(reason: string | null = null) {
 test("syncModels disables both tiers of an un-offered installed idle model", async () => {
   const f = fixture();
   expect((await f.sync()).size).toBe(0);
+  expect(f.rows).toHaveLength(2);
   for (const r of f.rows) expect([r.enabled, r.disabled_reason]).toEqual([false, "not_offered"]);
 });
 test("syncModels restores re-offered models from not_offered", async () => {
@@ -45,9 +53,14 @@ test("uninstalled models are not_offered even when offered", async () => {
   expect((await f.sync()).size).toBe(0);
   expect(f.rows.every(r => !r.enabled && r.disabled_reason === "not_offered")).toBe(true);
 });
-test("removed inventory retains disabled catalogue history", async () => {
+test("inventory-gone rows are deleted", async () => {
   const f = fixture(); f.inventory.length = 0; await f.sync({ ...garage, models: [] });
-  expect(f.rows.every(r => !r.enabled && r.disabled_reason === "not_offered")).toBe(true);
+  expect(f.rows).toEqual([]);
+});
+test("inventory-gone admin rows are kept", async () => {
+  const f = fixture("admin"); f.inventory.length = 0; await f.sync({ ...garage, models: [] });
+  expect(f.rows.every(r => !r.enabled && r.disabled_reason === "admin")).toBe(true);
+  expect(f.writes).toEqual([]);
 });
 test("re-offering cannot override a failed latest acceptance test", async () => {
   const f = fixture("not_offered"); f.inventory[0].offered = true;
@@ -71,8 +84,21 @@ test("garage admin blocks prevent automatic restoration", async () => {
   for (const state of [{ disabled: true }, { paused_by_admin: true }]) {
     const f = fixture("not_offered"); f.inventory[0].offered = true;
     expect((await f.sync({ ...garage, ...state })).size).toBe(0);
-    expect(f.rows.every(r => !r.enabled)).toBe(true);
+    expect(f.rows.every(r => !r.enabled && r.disabled_reason === "paused")).toBe(true);
   }
+});
+test("garage block maps null reason to paused and lifting it restores enabled rows", async () => {
+  const f = fixture(); f.inventory[0].offered = true;
+  await f.sync({ ...garage, disabled: true });
+  expect(f.rows.every(r => !r.enabled && r.disabled_reason === "paused")).toBe(true);
+  expect(await f.sync()).toEqual(new Set(["city-garaget::kimi"]));
+  expect(f.rows.every(r => r.enabled && r.disabled_reason === null)).toBe(true);
+});
+test("admin rows stay admin under a garage block", async () => {
+  const f = fixture("admin"); f.inventory[0].offered = true;
+  await f.sync({ ...garage, paused_by_admin: true });
+  expect(f.rows.every(r => !r.enabled && r.disabled_reason === "admin")).toBe(true);
+  expect(f.writes).toEqual([]);
 });
 
 test("gateway-health-report updates only enabled rows, never not_offered or admin rows", async () => {
