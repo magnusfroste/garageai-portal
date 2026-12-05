@@ -65,7 +65,7 @@ Deno.serve(async (req) => {
       const status = statusAfterHealth(g.status, healthy, anyRecentPass, absent);
       if (status !== g.status) changed = true;
       await admin.from("garages").update({ last_gateway_check_at: r.checked_at, ...next, runtime_error: r.runtime_error, runtime_models: r.models, status }).eq("id", g.id);
-      if (!absent) await admin.from("curated_models").update({ status: healthy ? "healthy" : "unhealthy" }).eq("garage", g.name);
+      if (!absent) await admin.from("curated_models").update({ status: healthy ? "healthy" : "unhealthy" }).eq("garage", g.name).eq("enabled", true);
 
       let tested: string[] | undefined;
       // A paused garage is measured but never relisted or retested here (routing also excludes paused_at).

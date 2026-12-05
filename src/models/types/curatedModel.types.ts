@@ -1,8 +1,8 @@
 export interface CuratedModel {
   id: string;
   model_name: string | null;
-  /** Why the model is off: 'admin' (manual) or 'failed_test' (automatic). */
-  disabled_reason?: "admin" | "failed_test" | "paused" | null;
+  /** Admin block or automatic test, pause, or offer eligibility reason. */
+  disabled_reason?: "admin" | "failed_test" | "paused" | "not_offered" | null;
   provider: string;
   max_input_tokens: number | null;
   max_output_tokens: number | null;

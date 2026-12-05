@@ -3,7 +3,7 @@
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { getProxyBaseUrl } from "./proxyConfig.ts";
 import { tunnelStatus } from "./tunnel.ts";
-import { offeredByGarage, pausedModels } from "./garageModels.ts";
+import { garageModelEligibility, isGarageModelOffered, type ModelOffer } from "./garageModels.ts";
 import { AUTO_CATALOG_ID, AUTO_TIER, autoCatalogRow } from "./autoRoute.ts";
 import { isProbeDeployment, isProbeName } from "./probeDeployments.ts";
 import { isPrivateDeployment } from './privateMachines.ts';
@@ -39,6 +39,46 @@ export interface SyncResult {
   health: Record<string, number>;
   /** Per-garage connectivity used for this sync (garages with LiteLLM deployments only). */
   garageConnectivity: Record<string, "healthy" | "unhealthy" | "unknown">;
+}
+
+type CatalogueEligibility = { id: string; garage?: string | null; enabled: boolean; disabled_reason: string | null };
+type OfferInventory = ModelOffer & { garage_id: string; model: string };
+type EligibilityGarage = RoutingGarage & { paused_by_admin?: boolean };
+
+/** Apply one offer/admin/test rule to live deployments and retained idle catalogue rows alike. */
+export async function syncGarageModelEligibility(
+  admin: SupabaseClient, garages: EligibilityGarage[], inventory: OfferInventory[], rows: CatalogueEligibility[],
+  tests: Map<string, { passed: boolean; tested_at: number }>,
+): Promise<Set<string>> {
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const sellable = new Set<string>();
+  for (const g of garages) {
+    const models = new Map(inventory.filter((r) => r.garage_id === g.id).map((r) => [r.model, r]));
+    const handled = new Set<string>();
+    for (const model of new Set([...(g.models || []), ...models.keys()])) {
+      const offer = models.get(model);
+      const test = tests.get(`${g.id}::${model}`);
+      if (!g.paused_by_admin && isGarageModelOffered(offer) && isModelSellable(g, model, test)) sellable.add(`${g.name}::${model}`);
+      for (const tier of ["dedicated", "pool"] as const) {
+        const id = deploymentId(g.name, model, tier);
+        handled.add(id);
+        const current = byId.get(id);
+        if (!current) continue;
+        const next = garageModelEligibility(offer, g, current, test?.passed);
+        if (next.enabled !== current.enabled || next.disabled_reason !== current.disabled_reason) {
+          await admin.from("curated_models").update(next).eq("id", id).or("disabled_reason.is.null,disabled_reason.neq.admin");
+        }
+      }
+    }
+    // Inventory removed entirely: preserve history/admin decisions, but never list the orphan.
+    for (const row of rows.filter((r) => r.garage === g.name && !handled.has(r.id) && /__(dedicated|pool)$/.test(r.id))) {
+      const next = garageModelEligibility(undefined, g, row);
+      if (next.enabled !== row.enabled || next.disabled_reason !== row.disabled_reason) {
+        await admin.from("curated_models").update(next).eq("id", row.id).or("disabled_reason.is.null,disabled_reason.neq.admin");
+      }
+    }
+  }
+  return sellable;
 }
 
 async function checkModelHealth(base: string, modelName: string, authHeaders: Record<string, string>, timeoutMs = 8000): Promise<string> {
@@ -77,7 +117,7 @@ export async function syncModels(admin: SupabaseClient, opts: SyncOptions): Prom
 
   const { data: existing } = await admin
     .from("curated_models")
-    .select("id, model_name, enabled, disabled_reason, huggingface_url, is_default, status");
+    .select("id, garage, model_name, enabled, disabled_reason, huggingface_url, is_default, status");
   type Row = { id: string; model_name: string | null; enabled: boolean; disabled_reason: string | null; huggingface_url: string | null; is_default: boolean; status: string };
   const byId = new Map<string, Row>();
   const byName = new Map<string, Row>();
@@ -144,7 +184,7 @@ export async function syncModels(admin: SupabaseClient, opts: SyncOptions): Prom
       const underlying = garage_tier === "dedicated" && m.model_name.startsWith(prefix)
         ? m.model_name.slice(prefix.length) : m.model_name;
       const passed = opts.testResults.results.get(underlying) ?? opts.testResults.results.get(testCanon?.get(underlying) ?? "");
-      if (passed === false) { enabled = false; disabled_reason = "failed_test"; }
+      if (passed === false && disabled_reason !== "admin") { enabled = false; disabled_reason = "failed_test"; }
       else if (passed === true) {
         const own = byId.get(id);
         if (!own || own.disabled_reason === "failed_test" || (!own.enabled && own.disabled_reason == null)) {
@@ -202,46 +242,19 @@ export async function syncModels(admin: SupabaseClient, opts: SyncOptions): Prom
     else deleted = count ?? staleIds.length;
   }
 
-  const { data: routingRows } = await admin.from("garages").select(GARAGE_SELECT);
-  const routingGarages = (routingRows || []) as RoutingGarage[];
+  const { data: routingRows } = await admin.from("garages").select(`${GARAGE_SELECT}, paused_by_admin`);
+  const routingGarages = (routingRows || []) as EligibilityGarage[];
   const tests = await latestTests(admin, routingGarages.map((g) => g.id));
-  const offered = await offeredByGarage(admin, routingGarages.map((g) => g.id));
-  const paused = await pausedModels(admin, routingGarages.map((g) => g.id));
-  // Garage rows without a LiteLLM deployment: drop them if the runtime id is gone, otherwise mark unhealthy (never public).
+  const { data: inventory, error: inventoryError } = await admin.from("garage_models").select("garage_id, model, offered, installed, paused_at");
+  if (inventoryError) throw new Error(`Failed to load model offers: ${inventoryError.message}`);
+  // Absence from LiteLLM is technical health, never evidence of an operator offer.
   {
-    const { data: inst } = await admin.from("garage_models").select("garage_id, model").eq("installed", true);
-    const nameById = new Map(routingGarages.map((g) => [g.id, g.name]));
-    const keep = new Set<string>();
-    for (const r of (inst || []) as Array<{ garage_id: string; model: string }>) {
-      const gn = nameById.get(r.garage_id);
-      if (gn) for (const t of ["dedicated", "pool"] as const) keep.add(deploymentId(gn, r.model, t));
-    }
     const orphans = ((existing || []) as Row[]).filter((r) => !liveIds.has(r.id) && r.id !== AUTO_CATALOG_ID && /__(dedicated|pool)$/.test(r.id));
-    const gone = orphans.filter((r) => !keep.has(r.id)).map((r) => r.id);
-    const idle = orphans.filter((r) => keep.has(r.id)).map((r) => r.id);
-    if (gone.length) {
-      const { count } = await admin.from("curated_models").delete({ count: "exact" }).in("id", gone);
-      deleted += count ?? 0;
-    }
+    const idle = orphans.map((r) => r.id);
     if (idle.length) await admin.from("curated_models").update({ status: "unhealthy" }).in("id", idle);
   }
-  const sellable = new Set<string>();
-  for (const g of routingGarages) for (const model of g.models || []) {
-    const ids0 = [deploymentId(g.name, model, "dedicated"), deploymentId(g.name, model, "pool")];
-    // Operator pause (garage or model): same as un-offer — out of LiteLLM, catalogue rows disabled as 'paused'.
-    if (g.paused_at || g.agent_state || paused.has(`${g.id}::${model}`)) {
-      await admin.from("curated_models").update({ enabled: false, disabled_reason: "paused" }).in("id", ids0).or("disabled_reason.is.null,disabled_reason.neq.admin");
-      continue;
-    }
-    await admin.from("curated_models").update({ enabled: true, disabled_reason: null }).in("id", ids0).eq("disabled_reason", "paused");
-    const test = tests.get(`${g.id}::${model}`);
-    const isOffered = !offered.has(g.id) || offered.get(g.id)!.has(model);
-    const okay = isOffered && isModelSellable(g, model, test);
-    if (okay) sellable.add(`${g.name}::${model}`);
-    const ids = [deploymentId(g.name, model, "dedicated"), deploymentId(g.name, model, "pool")];
-    if (test?.passed === false) await admin.from("curated_models").update({ enabled: false, disabled_reason: "failed_test" }).in("id", ids).neq("disabled_reason", "admin");
-    else if (okay) await admin.from("curated_models").update({ enabled: true, disabled_reason: null }).in("id", ids).eq("disabled_reason", "failed_test");
-  }
+  const { data: eligibilityRows } = await admin.from("curated_models").select("id, garage, enabled, disabled_reason");
+  const sellable = await syncGarageModelEligibility(admin, routingGarages, (inventory || []) as OfferInventory[], (eligibilityRows || []) as CatalogueEligibility[], tests);
   const { data: tierRows } = await admin.from("curated_models").select("id, enabled, disabled_reason");
   const enabledTiers = new Set(((tierRows || []) as Array<{ id: string; enabled: boolean; disabled_reason: string | null }>)
     .filter((r) => r.enabled && !r.disabled_reason).map((r) => r.id));

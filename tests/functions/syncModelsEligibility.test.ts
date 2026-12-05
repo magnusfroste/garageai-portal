@@ -1,0 +1,98 @@
+import { expect, mock, test } from "bun:test";
+import { readFileSync } from "node:fs";
+mock.module("https://esm.sh/@supabase/supabase-js@2.45.0", () => ({ createClient: () => null }));
+const { syncGarageModelEligibility } = await import("../../supabase/functions/_shared/syncModels");
+const { deploymentId } = await import("../../supabase/functions/_shared/garageRouting");
+import type { RoutingGarage } from "../../supabase/functions/_shared/garageRouting";
+
+const garage = { id: "g", name: "city-garaget", models: ["kimi"], disabled: false, status: "online", connection_type: "endpoint", endpoint_url: "https://provider.fixture/v1", last_gateway_check_at: new Date().toISOString(), runtime_ok: true } as RoutingGarage;
+function fixture(reason: string | null = null) {
+  const rows = ["pool", "dedicated"].map(tier => ({ id: deploymentId(garage.name, "kimi", tier as "pool" | "dedicated"), garage: garage.name, enabled: reason === null, disabled_reason: reason }));
+  const inventory = [{ garage_id: "g", model: "kimi", offered: false, installed: true, paused_at: null as string | null }];
+  const tests = new Map([["g::kimi", { passed: true, tested_at: Date.now() }]]);
+  const writes: object[] = [];
+  const admin = { from(table: string) {
+    expect(table).toBe("curated_models");
+    let value: object = {}, id = "";
+    const q = { update(v: object) { value = v; writes.push(v); return q; }, eq(key: string, v: string) { if (key === "id") id = v; return q; }, or() { return q; }, then(resolve: (v: unknown) => unknown) {
+      const row = rows.find(r => r.id === id);
+      if (row && row.disabled_reason !== "admin") Object.assign(row, value);
+      return Promise.resolve({ error: null }).then(resolve);
+    } };
+    return q;
+  } };
+  const sync = (g = garage) => syncGarageModelEligibility(admin as never, [g], inventory, rows, tests);
+  return { rows, inventory, tests, writes, sync };
+}
+
+test("syncModels disables both tiers of an un-offered installed idle model", async () => {
+  const f = fixture();
+  expect((await f.sync()).size).toBe(0);
+  for (const r of f.rows) expect([r.enabled, r.disabled_reason]).toEqual([false, "not_offered"]);
+});
+test("syncModels restores re-offered models from not_offered", async () => {
+  const f = fixture("not_offered"); f.inventory[0].offered = true;
+  expect(await f.sync()).toEqual(new Set(["city-garaget::kimi"]));
+  for (const r of f.rows) expect([r.enabled, r.disabled_reason]).toEqual([true, null]);
+});
+test("admin blocks survive un-offer and re-offer on both tiers", async () => {
+  const f = fixture("admin"); await f.sync(); f.inventory[0].offered = true; await f.sync();
+  for (const r of f.rows) expect([r.enabled, r.disabled_reason]).toEqual([false, "admin"]);
+  expect(f.writes).toEqual([]);
+});
+test("uninstalled models are not_offered even when offered", async () => {
+  const f = fixture(); f.inventory[0].offered = true; f.inventory[0].installed = false;
+  expect((await f.sync()).size).toBe(0);
+  expect(f.rows.every(r => !r.enabled && r.disabled_reason === "not_offered")).toBe(true);
+});
+test("removed inventory retains disabled catalogue history", async () => {
+  const f = fixture(); f.inventory.length = 0; await f.sync({ ...garage, models: [] });
+  expect(f.rows.every(r => !r.enabled && r.disabled_reason === "not_offered")).toBe(true);
+});
+test("re-offering cannot override a failed latest acceptance test", async () => {
+  const f = fixture("not_offered"); f.inventory[0].offered = true;
+  f.tests.set("g::kimi", { passed: false, tested_at: Date.now() }); await f.sync();
+  expect(f.rows.every(r => !r.enabled && r.disabled_reason === "failed_test")).toBe(true);
+});
+test("passing tests restore failed_test rows only while offered", async () => {
+  const f = fixture("failed_test"); await f.sync();
+  expect(f.rows[0].disabled_reason).toBe("not_offered");
+  f.inventory[0].offered = true; await f.sync(); expect(f.rows[0].enabled).toBe(true);
+});
+test("model pause, garage pause and agent absence remain excluded", async () => {
+  for (const state of [{ paused_at: "2026-12-05T01:00:00Z" }, { agent_state: { kind: "maintenance" } }, {}]) {
+    const f = fixture(); f.inventory[0].offered = true;
+    if (!Object.keys(state).length) f.inventory[0].paused_at = "2026-12-05T01:00:00Z";
+    expect((await f.sync({ ...garage, ...state })).size).toBe(0);
+    expect(f.rows.every(r => !r.enabled && r.disabled_reason === "paused")).toBe(true);
+  }
+});
+test("garage admin blocks prevent automatic restoration", async () => {
+  for (const state of [{ disabled: true }, { paused_by_admin: true }]) {
+    const f = fixture("not_offered"); f.inventory[0].offered = true;
+    expect((await f.sync({ ...garage, ...state })).size).toBe(0);
+    expect(f.rows.every(r => !r.enabled)).toBe(true);
+  }
+});
+
+test("gateway-health-report updates only enabled rows, never not_offered or admin rows", async () => {
+  // Execute the actual report's database statement against an in-memory query implementation.
+  const source = readFileSync("supabase/functions/gateway-health-report/index.ts", "utf8");
+  const statement = source.match(/await admin\.from\("curated_models"\)[^;]+;/)?.[0];
+  if (!statement) throw new Error("Missing catalogue health update");
+  const rows = [
+    { garage: "city-garaget", enabled: true, disabled_reason: null, status: "unhealthy" },
+    { garage: "city-garaget", enabled: false, disabled_reason: "not_offered", status: "unhealthy" },
+    { garage: "city-garaget", enabled: false, disabled_reason: "admin", status: "unhealthy" },
+    { garage: "other", enabled: true, disabled_reason: null, status: "unhealthy" },
+  ];
+  const admin = { from() {
+    let patch: object = {}; const filters: Array<[string, unknown]> = [];
+    const q = { update(v: object) { patch = v; return q; }, eq(k: string, v: unknown) { filters.push([k, v]); return q; }, then(resolve: (v: unknown) => unknown) {
+      for (const row of rows) if (filters.every(([k, v]) => row[k as keyof typeof row] === v)) Object.assign(row, patch);
+      return Promise.resolve({ error: null }).then(resolve);
+    } }; return q;
+  } };
+  await new Function("admin", "healthy", "g", `return (async () => { ${statement} })();`)(admin, true, garage);
+  expect(rows.map(r => r.status)).toEqual(["healthy", "unhealthy", "unhealthy", "unhealthy"]);
+});

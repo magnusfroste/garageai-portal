@@ -6,6 +6,28 @@ export const EMBEDDING_RE = /embed|bge-|bge:|e5-|minilm|rerank|colbert|gte-/i;
 export const isEmbeddingModel = (model: string) => EMBEDDING_RE.test(model);
 
 type Row = { garage_id: string; model: string; installed: boolean; offered: boolean; status: string };
+export type ModelOffer = { offered: boolean; installed: boolean; paused_at?: string | null };
+/** Operator's market offer; installed inventory alone never grants market access. */
+export const isGarageModelOffered = (model: ModelOffer | undefined): boolean =>
+  !!model?.offered && model.installed && !model.paused_at;
+
+/** Persisted catalogue eligibility, shared by both tiers; an admin block always wins. */
+export function garageModelEligibility(
+  model: ModelOffer | undefined,
+  garage: { disabled?: boolean; paused_by_admin?: boolean; paused_at?: string | null; agent_state?: unknown },
+  current: { enabled: boolean; disabled_reason: string | null },
+  passed?: boolean,
+): { enabled: boolean; disabled_reason: string | null } {
+  if (current.disabled_reason === "admin") return { enabled: false, disabled_reason: "admin" };
+  if (!model?.offered || !model.installed) return { enabled: false, disabled_reason: "not_offered" };
+  if (garage.disabled || garage.paused_by_admin) return { ...current, enabled: false };
+  if (!isGarageModelOffered(model) || garage.paused_at || garage.agent_state) return { enabled: false, disabled_reason: "paused" };
+  if (passed === false) return { enabled: false, disabled_reason: "failed_test" };
+  if (current.disabled_reason === "not_offered" || current.disabled_reason === "paused" || (current.disabled_reason === "failed_test" && passed === true)) {
+    return { enabled: true, disabled_reason: null };
+  }
+  return current;
+}
 export const PRICE_COLUMNS = ["pool_input_cost_per_million", "pool_output_cost_per_million", "dedicated_input_cost_per_million", "dedicated_output_cost_per_million", "pool_cache_read_cost_per_million", "dedicated_cache_read_cost_per_million"] as const;
 export type Remembered = { model: string; offered: boolean } & Partial<Record<typeof PRICE_COLUMNS[number], number | null>>;
 
@@ -56,7 +78,7 @@ export async function offeredByGarage(admin: SupabaseClient, garageIds: string[]
   const { data } = await admin.from("garage_models").select("garage_id, model, offered, installed, paused_at").in("garage_id", garageIds);
   for (const r of (data || []) as Array<Omit<Row, "status"> & { paused_at: string | null }>) {
     if (!map.has(r.garage_id)) map.set(r.garage_id, new Set());
-    if (r.offered && r.installed && !r.paused_at) map.get(r.garage_id)?.add(r.model);
+    if (isGarageModelOffered(r)) map.get(r.garage_id)?.add(r.model);
   }
   return map;
 }
