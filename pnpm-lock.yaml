@@ -184,8 +184,8 @@ importers:
         specifier: ^1.3.3
         version: 1.3.3(vite@6.4.6(@types/node@22.20.5)(jiti@1.21.7)(tsx@4.23.15))
       '@lovable.dev/vite-plugin-hmr-gate':
-        specifier: ^1.8.2
-        version: 1.8.2(vite@6.4.6(@types/node@22.20.5)(jiti@1.21.7)(tsx@4.23.15))
+        specifier: ^1.8.3
+        version: 1.8.3(vite@6.4.6(@types/node@22.20.5)(jiti@1.21.7)(tsx@4.23.15))
       '@tailwindcss/typography':
         specifier: ^0.5.20
         version: 0.5.20(tailwindcss@3.4.19(tsx@4.23.15))
@@ -814,8 +814,8 @@ packages:
     peerDependencies:
       vite: '>=5.0.0 <9.0.0'
 
-  '@lovable.dev/vite-plugin-hmr-gate@1.8.2':
-    resolution: {integrity: sha512-xbeEU1CUnyOe+GRYB5rZAcwgLM4toWa5j0d1n72+A95igKBbAnfJ+GndevvnwQ2SQb3Kn3H17pylL/oL+OYPcg==}
+  '@lovable.dev/vite-plugin-hmr-gate@1.8.3':
+    resolution: {integrity: sha512-ZStXdVh9dLaSzJG4CZ3u72D/CDruUDzzAuAPs+XsRObAjhLyeF+358FlxQeMpity9yO13IDau0QoVzZ2YPjjTA==}
     peerDependencies:
       vite: '>=5.0.0 <9.0.0'
 
@@ -2021,8 +2021,8 @@ packages:
   concat-map@0.0.1:
     resolution: {integrity: sha512-/Srv4dswyQNBfohGpz9o6Yb3Gz3SrUDqBH5rTuhGR7ahtlbYKnVxw2bCFMRljaA7EXHaXZ8wsHdodFvbkhKmqg==}
 
-  cross-spawn@7.0.6:
-    resolution: {integrity: sha512-uV2QOWP2nWzsy2aMp8aRibhi9dlzF5Hgh5SHaB9OiTGEyDTiJJyx0uy51QXdyWbtAHNua4XJzUKca3OzKUd3vA==}
+  cross-spawn@7.1.2:
+    resolution: {integrity: sha512-8BPK2r+sKWC8sDinRwLwrFMq2lXTBBwzYYEB9LiCznfMurOi4FOvQflq3XOLGG+HPdMSVpe+k/s96+AtDEOgPg==}
     engines: {node: '>= 8'}
 
   cssesc@3.0.0:
@@ -3641,7 +3641,7 @@ snapshots:
     dependencies:
       vite: 6.4.6(@types/node@22.20.5)(jiti@1.21.7)(tsx@4.23.15)
 
-  '@lovable.dev/vite-plugin-hmr-gate@1.8.2(vite@6.4.6(@types/node@22.20.5)(jiti@1.21.7)(tsx@4.23.15))':
+  '@lovable.dev/vite-plugin-hmr-gate@1.8.3(vite@6.4.6(@types/node@22.20.5)(jiti@1.21.7)(tsx@4.23.15))':
     dependencies:
       vite: 6.4.6(@types/node@22.20.5)(jiti@1.21.7)(tsx@4.23.15)
 
@@ -4821,7 +4821,7 @@ snapshots:
 
   concat-map@0.0.1: {}
 
-  cross-spawn@7.0.6:
+  cross-spawn@7.1.2:
     dependencies:
       path-key: 3.1.1
       shebang-command: 2.0.0
@@ -5053,7 +5053,7 @@ snapshots:
       '@types/estree': 1.0.10
       ajv: 6.15.0
       chalk: 4.1.2
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
       debug: 4.4.3(supports-color@7.2.0)
       escape-string-regexp: 4.0.0
       eslint-scope: 8.4.0
