@@ -771,6 +771,13 @@
       "when": 1796487585711,
       "tag": "0109_repair_stranded_garage_model_reasons",
       "breakpoints": true
+    },
+    {
+      "idx": 110,
+      "version": "7",
+      "when": 1796515296550,
+      "tag": "0110_simplify_model_and_garage_controls",
+      "breakpoints": true
     }
   ]
 }

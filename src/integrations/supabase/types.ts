@@ -2779,6 +2779,10 @@ export type Database = {
         }
         Returns: Json
       }
+      set_catalogue_model_block: {
+        Args: { _blocked: boolean; _id: string }
+        Returns: number
+      }
       set_chat_sync: { Args: { _on: boolean }; Returns: Json }
       set_garage_canary: {
         Args: { _canary: boolean; _garage_id: string }

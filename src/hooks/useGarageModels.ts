@@ -16,7 +16,7 @@ export const useGarageModels = (garageIds: string[]) => {
   const byGarage = new Map<string, GarageModelRow[]>();
   for (const r of query.data ?? []) {
     if (!byGarage.has(r.garage_id)) byGarage.set(r.garage_id, []);
-    byGarage.get(r.garage_id)!.push(r);
+    byGarage.get(r.garage_id)?.push(r);
   }
   const setOffered = async (garageName: string, model: string, offered: boolean) => {
     setPending(`${garageName}::${model}`);
@@ -25,17 +25,9 @@ export const useGarageModels = (garageIds: string[]) => {
     } finally {
       setPending(null);
       qc.invalidateQueries({ queryKey: ["garage-models"] });
+      qc.invalidateQueries({ queryKey: ["model-availability"] });
       qc.invalidateQueries({ queryKey: ["my-garage-tests"] });
       qc.invalidateQueries({ queryKey: ["admin-garage-tests"] });
-    }
-  };
-  const setPaused = async (garageName: string, model: string, paused: boolean) => {
-    setPending(`${garageName}::${model}`);
-    try {
-      return await garageRepository.setPaused(garageName, paused, { model });
-    } finally {
-      setPending(null);
-      qc.invalidateQueries({ queryKey: ["garage-models"] });
     }
   };
   const setAlias = async (garageName: string, model: string, canonical: string, isPrivate: boolean) => {
@@ -49,5 +41,5 @@ export const useGarageModels = (garageIds: string[]) => {
       qc.invalidateQueries({ queryKey: ["garage-public-models"] });
     }
   };
-  return { byGarage, setOffered, setPaused, setAlias, pending };
+  return { byGarage, setOffered, setAlias, pending };
 };

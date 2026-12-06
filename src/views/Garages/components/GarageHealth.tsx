@@ -10,6 +10,7 @@ import type { GarageModelRow } from "@/data/repositories/garageRepository";
 import { garageHealth, isEmbeddingModel, type GarageHealthInput, type Indicator } from "@/models/services/garageHealth";
 import { t } from "@/i18n";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { useModelAvailability } from "@/hooks/useModelAvailability";
 
 const mark = (i: Indicator) => (i === "ok" ? "✓" : i === "fail" ? "✗" : "–");
 const tone = (i: Indicator) =>
@@ -32,33 +33,22 @@ export const GarageHealthIndicators = ({ garage, models }: { garage: GarageHealt
   );
 };
 
-const STATUS_LABEL: Record<string, string> = { untested: "Untested", testing: "Testing...", live: "Live", failed: "Failed", paused: "Paused" };
-
-export const GarageModelList = ({ garageName, models, pending, onToggle, onPause, offline = false, onAlias, readOnly = false }: {
+export const GarageModelList = ({ garageName, models, pending, onToggle, offline = false, onAlias, readOnly = false }: {
   /** Endpoint providers for non-admin owners: list only, no toggles. */
   readOnly?: boolean;
   garageName: string; models: GarageModelRow[]; pending: string | null;
   onToggle: (garageName: string, model: string, offered: boolean) => Promise<unknown>;
-  onPause?: (garageName: string, model: string, paused: boolean) => Promise<unknown>;
   offline?: boolean;
   /** Admin view of an endpoint provider: canonical name first, runtime id muted, alias editor. */
   onAlias?: (garageName: string, model: string, canonical: string, isPrivate: boolean) => Promise<unknown>;
 }) => {
   const { toast } = useToast();
+  const availability = useModelAvailability([garageName]);
   if (models.length === 0) return null;
   const toggle = async (m: GarageModelRow, offered: boolean) => {
     try {
       await onToggle(garageName, m.model, offered);
-      toast({ title: offered ? t("Offered: {m}", { m: m.model }) : t("Paused: {m}", { m: m.model }) });
-    } catch (e) {
-      toast({ title: t("Could not change the model"), description: e instanceof Error ? e.message : t("Unknown error"), variant: "destructive" });
-    }
-  };
-  const pause = async (m: GarageModelRow, paused: boolean) => {
-    if (!onPause) return;
-    try {
-      await onPause(garageName, m.model, paused);
-      toast({ title: paused ? t("Paused: {m}", { m: m.model }) : t("Resumed: {m}", { m: m.model }) });
+      toast({ title: offered ? t("For sale: {m}", { m: m.model }) : t("Not for sale: {m}", { m: m.model }) });
     } catch (e) {
       toast({ title: t("Could not change the model"), description: e instanceof Error ? e.message : t("Unknown error"), variant: "destructive" });
     }
@@ -82,20 +72,13 @@ export const GarageModelList = ({ garageName, models, pending, onToggle, onPause
             )}
             {onAlias && <ModelAliasEditor model={m} busy={busy} onSave={(c, p) => onAlias(garageName, m.model, c, p)} />}
             <span className="text-muted-foreground">{m.installed ? t("Installed") : t("Not installed")}</span>
-            {embedding ? <span className="text-muted-foreground">{t("Embedding models are not supported yet")}</span>
-              : !m.offered && m.installed && m.status === "untested" ? <span className="text-warning-foreground">{t("New on your machine — offer it?")}</span>
-              : <Badge variant="outline" className="text-[10px]">{busy ? t("Testing...") : t(STATUS_LABEL[m.status] ?? m.status)}</Badge>}
-            {m.paused_at && <Badge variant="secondary" className="text-[10px] text-muted-foreground">{t("Paused")}</Badge>}
-            {!readOnly && onPause && m.offered && (
-              <Button size="sm" variant="ghost" className="h-6 px-2 text-[11px]" disabled={busy} onClick={() => pause(m, !m.paused_at)}>
-                {m.paused_at ? t("Resume") : t("Pause")}
-              </Button>
-            )}
+            <Badge variant="outline" className="text-[10px]">{availability.isLoading ? "Loading status…" : availability.isError ? "Status unavailable" : availability.forInventory(garageName, m)}</Badge>
+            {embedding && <span className="text-muted-foreground">{t("Embedding models are not supported yet")}</span>}
             {!readOnly && <label className="flex items-center gap-1.5">
-              <span>{t("Offer")}</span>
+              <span>{t("For sale")}</span>
               <TooltipProvider><Tooltip><TooltipTrigger asChild><span tabIndex={offline ? 0 : undefined}>
-                <Switch aria-label={`${t("Offer")} ${m.model}`} checked={m.offered} disabled={offline || busy || embedding || (!m.installed && !m.offered)} onCheckedChange={(v) => toggle(m, v)} />
-              </span></TooltipTrigger><TooltipContent>{offline ? t("Garage is offline") : embedding ? t("Embedding models are not supported yet") : !m.installed ? t("Not installed") : t("Offer")}</TooltipContent></Tooltip></TooltipProvider>
+                <Switch aria-label={`${t("For sale")} ${m.model}`} checked={m.offered} disabled={offline || busy || embedding || (!m.installed && !m.offered)} onCheckedChange={(v) => toggle(m, v)} />
+              </span></TooltipTrigger><TooltipContent>{offline ? t("Garage is offline") : embedding ? t("Embedding models are not supported yet") : !m.installed ? t("Not installed") : t("For sale")}</TooltipContent></Tooltip></TooltipProvider>
             </label>}
           </div>
         );

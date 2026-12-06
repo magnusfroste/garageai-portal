@@ -29,10 +29,7 @@ export class CuratedModelRepository {
   }
 
   async toggleEnabled(id: string, enabled: boolean): Promise<void> {
-    const { error } = await supabase
-      .from("curated_models")
-      .update({ enabled, disabled_reason: enabled ? null : "admin", updated_at: new Date().toISOString() } as never)
-      .eq("id", id);
+    const { error } = await supabase.rpc("set_catalogue_model_block", { _id: id, _blocked: !enabled });
     if (error) throw error;
     await this.syncFromLitellm();
   }

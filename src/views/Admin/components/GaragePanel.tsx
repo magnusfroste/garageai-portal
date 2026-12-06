@@ -82,7 +82,7 @@ const ResultView = ({ result, onClose }: { result: CreateGarageResult; onClose: 
 export const GaragePanel = () => {
   const navigate = useNavigate();
   const { latest: bridgeLatest, stable: bridgeStable } = useBridgeVersion();
-  const { garages, isLoading, isError, refetch, isRefetching, createGarage, latestTests, retestGarage, operatorEmails, setGarageDisabled, invalidate } = useGarages();
+  const { garages, isLoading, isError, refetch, isRefetching, createGarage, latestTests, retestGarage, operatorEmails, invalidate } = useGarages();
   const { byGarage, setOffered, setAlias, pending } = useGarageModels(garages.map((g) => g.id));
   const [providerOpen, setProviderOpen] = useState(false);
   const [keyGarage, setKeyGarage] = useState<Garage | null>(null);
@@ -96,12 +96,10 @@ export const GaragePanel = () => {
   const [selectedGarage, setSelectedGarage] = useState<Garage | null>(null);
   const [priceGarage, setPriceGarage] = useState<Garage | null>(null);
   const [deleteGarage, setDeleteGarage] = useState<Garage | null>(null);
-  const [confirmGarage, setConfirmGarage] = useState<Garage | null>(null);
   const [pauseGarage, setPauseGarage] = useState<Garage | null>(null);
   const [modelsGarage, setModelsGarage] = useState<Garage | null>(null);
   const [termsGarage, setTermsGarage] = useState<Garage | null>(null);
   const [regionGarage, setRegionGarage] = useState<Garage | null>(null);
-  const [toggling, setToggling] = useState(false);
   const [retesting, setRetesting] = useState<string | null>(null);
   const { toast } = useToast();
   const revenue = useGarageRevenue("this_month");
@@ -164,21 +162,6 @@ export const GaragePanel = () => {
     }
   };
 
-  const handleToggleDisabled = async () => {
-    if (!confirmGarage) return;
-    const g = confirmGarage;
-    setToggling(true);
-    try {
-      await setGarageDisabled(g.name, !g.disabled);
-      toast({ title: g.disabled ? `${g.name} enabled` : `${g.name} disabled` });
-    } catch (e) {
-      toast({ title: "Action failed", description: e instanceof Error ? e.message : t("Unknown error"), variant: "destructive" });
-    } finally {
-      setToggling(false);
-      setConfirmGarage(null);
-    }
-  };
-
   const handleNewToken = (garage: Garage) => {
     setName(garage.name);
     setDialogOpen(true);
@@ -214,7 +197,6 @@ export const GaragePanel = () => {
     onNewCredential: (garage) => garage.connection_type === "endpoint" ? (setNewKey(""), setKeyGarage(garage)) : handleNewToken(garage),
     onTogglePaused: setPauseGarage,
     onToggleCanary: (garage) => { void garageRepository.setCanary(garage.id, !garage.canary).then(() => { invalidate(); toast({ title: t(garage.canary ? "Canary removed" : "Canary enabled") }); }, (e) => toast({ title: t("Could not change canary"), description: e instanceof Error ? e.message : t("Unknown error"), variant: "destructive" })); },
-    onToggleDisabled: setConfirmGarage,
     onDelete: setDeleteGarage,
     retesting,
   };
@@ -273,7 +255,7 @@ export const GaragePanel = () => {
         ) : rows.length === 0 ? <p className="py-8 text-center text-sm text-muted-foreground">{t("No garages match these filters.")}</p> : <><GarageTable rows={rows} actions={actions} /><GarageMobileList rows={rows} actions={actions} /></>}
       </CardContent>
 
-      <GaragePauseDialog garage={pauseGarage} admin onClose={() => setPauseGarage(null)} onDone={invalidate} />
+      <GaragePauseDialog garage={pauseGarage ? garages.find(g => g.id === pauseGarage.id) ?? pauseGarage : null} admin onClose={() => setPauseGarage(null)} onDone={invalidate} />
       <GarageDetailSheet row={selectedRow} open={!!selectedGarage} onOpenChange={(open) => !open && setSelectedGarage(null)} pending={pending} onToggle={setOffered} onAlias={setAlias} onSaved={invalidate} />
       {modelsGarage && <ProviderModelsDialog garage={garages.find((g) => g.id === modelsGarage.id) ?? modelsGarage} models={byGarage.get(modelsGarage.id) ?? []} onClose={() => setModelsGarage(null)} onSaved={invalidate} />}
       {regionGarage && <ProviderRegionDialog garage={garages.find((g) => g.id === regionGarage.id) ?? regionGarage} onClose={() => setRegionGarage(null)} onSaved={invalidate} />}
@@ -324,24 +306,7 @@ export const GaragePanel = () => {
         </DialogContent>
       </Dialog>
 
-      <AlertDialog open={!!confirmGarage} onOpenChange={(o) => !o && setConfirmGarage(null)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{confirmGarage?.disabled ? "Enable" : "Disable"} {confirmGarage?.name}?</AlertDialogTitle>
-            <AlertDialogDescription>
-              {confirmGarage?.disabled
-                ? t("The garage is relisted automatically when its runtime and tests are healthy. No new command is needed.")
-                : "Revokes all tokens, removes its deployments from the proxy and disables its models in the catalog."}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={toggling}>{t("Cancel")}</AlertDialogCancel>
-            <AlertDialogAction onClick={(e) => { e.preventDefault(); handleToggleDisabled(); }} disabled={toggling}>
-              {toggling ? "Working..." : confirmGarage?.disabled ? "Enable" : "Disable"}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+
     </Card>
     </TooltipProvider>
   );

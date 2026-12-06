@@ -200,7 +200,7 @@ export const garageRepository = {
     const { error } = await supabase.rpc("set_garage_canary", { _garage_id: garageId, _canary: canary });
     if (error) throw error;
   },
-  setPaused: (name: string, paused: boolean, opts: { model?: string; reason?: string } = {}) =>
+  setPaused: (name: string, paused: boolean, opts: { reason?: string; admin_block?: boolean } = {}) =>
     invoke<{ ok: boolean; paused: boolean; routing_synced: boolean }>("set-garage-paused", { name, paused, ...opts }),
   setVisibility: (garage_id: string, visibility: 'market' | 'private') =>
     invoke<{ ok: boolean; visibility: 'market' | 'private' }>('set-machine-visibility', { garage_id, visibility }),

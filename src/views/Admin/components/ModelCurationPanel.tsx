@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Cpu, RefreshCw, ExternalLink, Search, Star } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Switch } from "@/components/ui/switch";
+import { useModelAvailability } from "@/hooks/useModelAvailability";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
@@ -10,15 +10,6 @@ import { useCuratedModels } from "@/hooks/useCuratedModels";
 import { CuratedModel } from "@/models/types/curatedModel.types";
 
 import { t } from "@/i18n";
-const StatusDot = ({ status }: { status: CuratedModel["status"] }) => {
-  const colors = {
-    healthy: "bg-emerald-500",
-    unhealthy: "bg-destructive",
-    unknown: "bg-blue-400",
-  };
-  return <span className={`inline-block w-2 h-2 rounded-full shrink-0 ${colors[status]}`} />;
-};
-
 const formatCost = (cost: number | null): string => {
   if (cost === null || cost === undefined) return "—";
   if (cost === 0) return "$0";
@@ -26,7 +17,8 @@ const formatCost = (cost: number | null): string => {
 };
 
 export const ModelCurationPanel = () => {
-  const { models, isLoading, error, refetch, syncModels, isSyncing, toggleModel, setHuggingfaceUrl, setDefault } = useCuratedModels();
+  const { models, isLoading, error, refetch, syncModels, isSyncing, toggleModel, isToggling, setHuggingfaceUrl, setDefault } = useCuratedModels();
+  const availability = useModelAvailability(models.flatMap(m => m.garage ? [m.garage] : []));
   const [search, setSearch] = useState("");
   const [editingHf, setEditingHf] = useState<string | null>(null);
   const [hfValue, setHfValue] = useState("");
@@ -53,7 +45,7 @@ export const ModelCurationPanel = () => {
             Model curation
           </CardTitle>
           <CardDescription>
-            {enabledCount} of {models.length} models enabled · Sync from LiteLLM and choose which appear in the portal
+            {enabledCount} of {models.length} models enabled
           </CardDescription>
         </div>
         <Button variant="outline" size="sm" onClick={() => syncModels()} disabled={isSyncing}>
@@ -110,17 +102,16 @@ export const ModelCurationPanel = () => {
                     </TooltipContent>
                   </Tooltip>
                 </TooltipProvider>}
-                <Switch
-                  checked={model.enabled}
-                  onCheckedChange={(enabled) => toggleModel({ id: model.id, enabled })}
-                />
-                <StatusDot status={model.status} />
+                {model.garage && ["pool", "dedicated"].includes(model.garage_tier ?? "") && filtered.find(m => m.garage === model.garage && m.id.replace(/__(pool|dedicated)$/, "") === model.id.replace(/__(pool|dedicated)$/, ""))?.id === model.id && <Button
+                  size="sm" variant="outline" disabled={isToggling || availability.isLoading || availability.isError}
+                  onClick={() => toggleModel({ id: model.id, enabled: availability.forCatalogue(model) === "Blocked by admin" && models.some(m => m.garage === model.garage && m.id.replace(/__(pool|dedicated)$/, "") === model.id.replace(/__(pool|dedicated)$/, "") && m.disabled_reason === "admin") })}
+                >{models.some(m => m.garage === model.garage && m.id.replace(/__(pool|dedicated)$/, "") === model.id.replace(/__(pool|dedicated)$/, "") && m.disabled_reason === "admin") ? "Unblock" : "Block (terms violation)"}</Button>}
                 <div className="min-w-0 flex-1 basis-40">
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="font-mono text-sm truncate">{model.model_name || model.id}</span>
-                    {!model.enabled && model.disabled_reason && (
+                    {model.garage && (
                       <Badge variant="outline" className="text-[10px] shrink-0 text-muted-foreground">
-                        {model.disabled_reason === "failed_test" ? t("Disabled: failed test") : model.disabled_reason === "paused" ? t("Paused") : model.disabled_reason === "not_offered" ? t("Not offered by garage") : t("Disabled by admin")}
+                        {availability.isLoading ? "Loading status…" : availability.isError ? "Status unavailable" : availability.forCatalogue(model)}
                       </Badge>
                     )}
                     <Badge variant="outline" className="text-[10px] shrink-0">

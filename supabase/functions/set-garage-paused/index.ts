@@ -17,15 +17,18 @@ Deno.serve(async (req) => {
     const reason = typeof body.reason === "string" ? body.reason.trim().slice(0, 300) || null : null;
     if (!NAME_RE.test(name) || typeof body.paused !== "boolean" || (model && model.length > 128)) return json({ error: "name and paused (boolean) are required" }, 400);
     const paused = body.paused;
-    const { data: garage } = await admin.from("garages").select("id, operator_id").eq("name", name).maybeSingle();
+    if (body.admin_block === true && !isAdmin) return json({ error: "Forbidden" }, 403);
+    const { data: garage } = await admin.from("garages").select("id, operator_id, paused_by_admin").eq("name", name).maybeSingle();
     if (!garage || (!isAdmin && garage.operator_id !== userId)) return json({ error: "Garage not found" }, 404);
+    if (!isAdmin && garage.paused_by_admin && !model) return json({ error: "Garage is blocked by admin" }, 403);
     const at = paused ? new Date().toISOString() : null;
     if (model) {
       const { data: row } = await admin.from("garage_models").update({ paused_at: at, updated_at: new Date().toISOString() })
         .eq("garage_id", garage.id).eq("model", model).select("model").maybeSingle();
       if (!row) return json({ error: "Model not found on this garage" }, 404);
     } else {
-      await admin.from("garages").update({ paused_at: at, paused_reason: paused ? reason : null, paused_by_admin: paused && isAdmin && garage.operator_id !== userId }).eq("id", garage.id);
+      const { error } = await admin.from("garages").update({ paused_at: at, paused_reason: paused ? reason : null, paused_by_admin: paused && isAdmin && (body.admin_block === true || garage.operator_id !== userId) }).eq("id", garage.id);
+      if (error) throw error;
     }
     let routing_synced = true;
     try { await syncModels(admin, { checkNonGarageHealth: false, enableNewGarageModels: true }); }

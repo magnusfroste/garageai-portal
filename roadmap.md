@@ -1,5 +1,7 @@
 # Roadmap
 
+- [x] Four availability controls: migration 0110 verified (zero legacy model pauses/disabled garages), atomic both-tier model Block/Unblock, shared modelAvailability status, private-safe admin garage pause retained; no shared backend files changed; set-garage-paused deployed; 38 focused tests pass; full suite 569 pass/1 skip/4 fail/1 startup error. Desktop/mobile isolated save/readback passes; live signed-in verification unavailable (no requester account).
+
 - [x] Restore garage-block recovery and orphan catalogue cleanup; migration 0109 verified with zero stranded rows; 16 affected functions deployed; 36 focused tests pass; full suite 555 pass/1 skip with the same 4 existing failures and 1 startup error.
 
 - [x] Fix catalogue/Auto offer eligibility and admin/test precedence; migration 0108 verified (seven not_offered, Qwen dedicated admin retained); 16 affected functions deployed; 33 focused tests pass; full suite 552 pass/1 skip/4 existing failures/1 startup error; public catalogue loads without errors. Manual live sync unavailable (no signed-in admin); existing disabled-row health remains until next sync.

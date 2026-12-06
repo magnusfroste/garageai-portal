@@ -12,16 +12,19 @@ import { garageRepository, type GarageRow } from "@/data/repositories/garageRepo
 import type { LocationDisplay } from "@/models/services/location";
 import { t } from "@/i18n";
 
-type PausableGarage = Pick<GarageRow, "name" | "paused_at">;
+type PausableGarage = Pick<GarageRow, "name" | "paused_at" | "paused_by_admin">;
 
 const useSetPaused = (onDone: () => void) => {
+  const qc = useQueryClient();
   const { toast } = useToast();
   const [busy, setBusy] = useState(false);
-  const run = async (name: string, paused: boolean, reason?: string) => {
+  const run = async (name: string, paused: boolean, reason?: string, admin = false) => {
     setBusy(true);
     try {
-      const r = await garageRepository.setPaused(name, paused, { reason: reason || undefined });
+      const r = await garageRepository.setPaused(name, paused, { reason: reason || undefined, admin_block: admin });
       toast({ title: paused ? t("Garage paused") : t("Garage resumed"), description: r.routing_synced ? undefined : t("Routing will catch up on the next sync.") });
+      qc.invalidateQueries({ queryKey: ["model-availability"] });
+      qc.invalidateQueries({ queryKey: ["curated-models"] });
       onDone();
       return true;
     } catch (e) {
@@ -36,21 +39,21 @@ const useSetPaused = (onDone: () => void) => {
 export const GaragePauseDialog = ({ garage, admin = false, onClose, onDone }: { garage: PausableGarage | null; admin?: boolean; onClose: () => void; onDone: () => void }) => {
   const { busy, run } = useSetPaused(onDone);
   const [reason, setReason] = useState("");
-  const resuming = !!garage?.paused_at;
+  const resuming = admin ? !!garage?.paused_by_admin : !!garage?.paused_at;
   return (
     <AlertDialog open={!!garage} onOpenChange={(o) => { if (!o) { setReason(""); onClose(); } }}>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>{t(resuming ? "Resume {name}?" : "Pause {name}?", { name: garage?.name ?? "" })}</AlertDialogTitle>
-          <AlertDialogDescription>{resuming ? t("Buyers are routed to it again after the next sync.") : admin ? t("Buyers stop being routed here and the gateway stops checking it. The operator sees that an admin paused it and can resume.") : t("Buyers stop being routed to this garage right away. Paused time does not count against your reliability. Resume any time — no new command needed.")}</AlertDialogDescription>
+          <AlertDialogTitle>{t(admin ? resuming ? "Unblock {name}?" : "Block {name}?" : resuming ? "Resume {name}?" : "Pause {name}?", { name: garage?.name ?? "" })}</AlertDialogTitle>
+          <AlertDialogDescription>{resuming ? t("Market availability returns according to offers and acceptance tests after the next sync.") : admin ? t("The garage leaves the market. Its operator sees your reason and can still use their private machine. Only an admin can lift this block.") : t("Buyers stop being routed to this garage right away. Paused time does not count against your reliability. Resume any time — no new command needed.")}</AlertDialogDescription>
         </AlertDialogHeader>
         {!resuming && <div className="space-y-1.5">
           <Label htmlFor="pause-reason" className="text-xs">{t("Reason (optional)")}</Label>
-          <Input id="pause-reason" value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} placeholder={admin ? t("e.g. provider endpoint down") : t("e.g. using the GPU myself tonight")} />
+          <Input id="pause-reason" value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} placeholder={admin ? t("e.g. terms violation") : t("e.g. using the GPU myself tonight")} />
         </div>}
         <AlertDialogFooter>
           <AlertDialogCancel disabled={busy}>{t("Cancel")}</AlertDialogCancel>
-          <AlertDialogAction disabled={busy} onClick={async (e) => { e.preventDefault(); if (garage && await run(garage.name, !resuming, reason)) { setReason(""); onClose(); } }}>{busy ? t("Working...") : t(resuming ? "Resume" : "Pause")}</AlertDialogAction>
+          <AlertDialogAction disabled={busy} onClick={async (e) => { e.preventDefault(); if (garage && await run(garage.name, !resuming, reason, admin)) { setReason(""); onClose(); } }}>{busy ? t("Working...") : t(admin ? resuming ? "Unblock garage" : "Block garage" : resuming ? "Resume" : "Pause garage")}</AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
@@ -61,12 +64,12 @@ export const GaragePauseDialog = ({ garage, admin = false, onClose, onDone }: { 
 export const GaragePauseButton = ({ garage, admin = false, onDone }: { garage: PausableGarage; admin?: boolean; onDone: () => void }) => {
   const { busy, run } = useSetPaused(onDone);
   const [open, setOpen] = useState(false);
-  if (garage.paused_at) return (
-    <Button size="sm" variant="outline" disabled={busy} onClick={() => run(garage.name, false)}><Play className="w-3.5 h-3.5 mr-1.5" />{busy ? t("Working...") : t("Resume")}</Button>
+  if (admin ? garage.paused_by_admin : garage.paused_at) return (
+    <Button size="sm" variant="outline" disabled={busy} onClick={() => run(garage.name, false, undefined, admin)}><Play className="w-3.5 h-3.5 mr-1.5" />{busy ? t("Working...") : t(admin ? "Unblock garage" : "Resume")}</Button>
   );
   return (
     <>
-      <Button size="sm" variant="outline" onClick={() => setOpen(true)}><Pause className="w-3.5 h-3.5 mr-1.5" />{t("Pause")}</Button>
+      <Button size="sm" variant="outline" onClick={() => setOpen(true)}><Pause className="w-3.5 h-3.5 mr-1.5" />{t(admin ? "Block garage" : "Pause garage")}</Button>
       <GaragePauseDialog garage={open ? garage : null} admin={admin} onClose={() => setOpen(false)} onDone={onDone} />
     </>
   );

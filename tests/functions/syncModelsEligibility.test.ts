@@ -101,6 +101,14 @@ test("admin rows stay admin under a garage block", async () => {
   expect(f.writes).toEqual([]);
 });
 
+test("kept garage admin pause removes market eligibility and lifts cleanly", async () => {
+  const f = fixture(); f.inventory[0].offered = true;
+  expect((await f.sync({ ...garage, paused_by_admin: true, paused_at: "2026-12-06T00:00:00Z" })).size).toBe(0);
+  expect(f.rows.every(r => !r.enabled && r.disabled_reason === "paused")).toBe(true);
+  expect(await f.sync()).toEqual(new Set(["city-garaget::kimi"]));
+  expect(f.rows.every(r => r.enabled && r.disabled_reason === null)).toBe(true);
+});
+
 test("gateway-health-report updates only enabled rows, never not_offered or admin rows", async () => {
   // Execute the actual report's database statement against an in-memory query implementation.
   const source = readFileSync("supabase/functions/gateway-health-report/index.ts", "utf8");

@@ -1,11 +1,12 @@
 import { creditsText } from "@/models/services/credits";
 import {useState} from 'react';
+import {useQueryClient} from '@tanstack/react-query';
+import {useModelAvailability} from '@/hooks/useModelAvailability';
 import {lifecycleLine} from '@/models/services/agentLifecycle';
 import {Link,useSearchParams} from 'react-router-dom';
-import {Pause,Play,Plus} from 'lucide-react';
+import {Plus} from 'lucide-react';
 import {BarChart,Bar,XAxis,Tooltip,ResponsiveContainer} from 'recharts';
 import {Button} from '@/components/ui/button';
-import {AlertDialog,AlertDialogAction,AlertDialogCancel,AlertDialogContent,AlertDialogDescription,AlertDialogFooter,AlertDialogHeader,AlertDialogTitle} from '@/components/ui/alert-dialog';
 import {garageRepository} from '@/data/repositories/garageRepository';
 import {Switch} from '@/components/ui/switch';
 import {Tabs,TabsList,TabsTrigger} from '@/components/ui/tabs';
@@ -28,18 +29,16 @@ import {GarageEnergyToday} from './components/GarageEnergy';
 
 /** The operator's own Pause/Resume, next to the status line. Admin-paused garages get a contact link instead. */
 function PauseControl({g,onDone}:{g:GarageRow;onDone:()=>void}){
- const [open,setOpen]=useState(false);const [busy,setBusy]=useState(false);
- const run=async(paused:boolean)=>{setBusy(true);try{await garageRepository.setPaused(g.name,paused);onDone();}catch(e){toast.error(e instanceof Error?e.message:t('Unknown error'));}finally{setBusy(false);}};
- if(g.paused_by_admin&&g.paused_at)return <a className="text-xs underline text-muted-foreground" href="mailto:support@garageai.eu">{t('Contact us')}</a>;
- if(g.paused_at)return <Button size="sm" variant="outline" disabled={busy} onClick={()=>run(false)}><Play className="w-3.5 h-3.5 mr-1.5"/>{busy?t('Working...'):t('Resume')}</Button>;
- return <>
-  <Button size="sm" variant="outline" onClick={()=>setOpen(true)}><Pause className="w-3.5 h-3.5 mr-1.5"/>{t('Pause')}</Button>
-  <AlertDialog open={open} onOpenChange={setOpen}><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>{t('Pause {name}?',{name:g.name})}</AlertDialogTitle><AlertDialogDescription>{t('Buyers go elsewhere while paused; you can resume any time.')}</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel disabled={busy}>{t('Cancel')}</AlertDialogCancel><AlertDialogAction disabled={busy} onClick={async e=>{e.preventDefault();await run(true);setOpen(false);}}>{busy?t('Working...'):t('Pause')}</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog>
- </>;
+ const [busy,setBusy]=useState(false);
+ const qc=useQueryClient();
+ const run=async(paused:boolean)=>{setBusy(true);try{await garageRepository.setPaused(g.name,paused);qc.invalidateQueries({queryKey:['model-availability']});onDone();}catch(e){toast.error(e instanceof Error?e.message:t('Unknown error'));}finally{setBusy(false);}};
+ if(g.paused_by_admin)return <a className="text-xs underline text-muted-foreground" href="mailto:support@garageai.eu">{t('Contact us')}</a>;
+ return <label className="flex items-center gap-2 text-xs"><Switch aria-label="Pause garage" checked={!!g.paused_at} disabled={busy} onCheckedChange={run}/>{t('Pause garage')}</label>;
 }
 function GaragePage({garage:g,onDone}:{garage:GarageRow;onDone:()=>void}){
  const {byGarage,setOffered,pending}=useGarageModels([g.id]);
  const models=byGarage.get(g.id)??[];
+ const availability=useModelAvailability([g.name]);
  const managed=useManagedModels([g.id]);
  const {models:catalog}=useModelCatalog();
  const {overview,events,smart}=useMyGarageOverview(g.id);
@@ -52,7 +51,7 @@ function GaragePage({garage:g,onDone}:{garage:GarageRow;onDone:()=>void}){
  const life=lifecycleLine(g.agent_state);
  return <>
   <section aria-label={t('Is it working?')} className="space-y-3">
-   <div className="flex items-center gap-x-3 gap-y-1 flex-wrap text-sm"><span className={`h-2.5 w-2.5 rounded-full shrink-0 ${life?'bg-muted-foreground':status.online?'bg-success':'bg-warning'}`}/><span className="font-medium">{life?t(life.key,life.params):status.online?t('Online, answering requests'):g.paused_at?(g.paused_by_admin?t('Paused by GarageAI'):t('Paused by you since {time}',{time:new Date(g.paused_at).toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'})})):t('Not answering requests')}</span>{(g.paused_at||life)&&<span className="text-xs rounded-full border border-border px-2 py-0.5 text-muted-foreground">{[g.paused_at&&t('paused in the portal'),life&&t('paused on the machine')].filter(Boolean).join(' · ')}</span>}{life&&g.agent_state?.reason&&<span className="text-sm text-muted-foreground">{g.agent_state.reason}</span>}<span className="text-xs text-muted-foreground">{stats?.last_request_at?t('Last request {n} min ago',{n:Math.max(0,Math.round((Date.now()-Date.parse(stats.last_request_at))/60000))}):stats?.last_request_hour?t('Last request around {time}',{time:new Date(stats.last_request_hour).toLocaleString(undefined,{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})}):t('No requests yet')}</span>{!life&&<PauseControl g={g} onDone={onDone}/>}</div>
+   <div className="flex items-center gap-x-3 gap-y-1 flex-wrap text-sm"><span className={`h-2.5 w-2.5 rounded-full shrink-0 ${life?'bg-muted-foreground':status.online?'bg-success':'bg-warning'}`}/><span className="font-medium">{life?t(life.key,life.params):status.online?t('Online, answering requests'):g.paused_at?(g.paused_by_admin?t('Paused by GarageAI'):t('Paused by you since {time}',{time:new Date(g.paused_at).toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'})})):t('Not answering requests')}</span>{(g.paused_at||life)&&<span className="text-xs rounded-full border border-border px-2 py-0.5 text-muted-foreground">{[g.paused_at&&t('paused in the portal'),life&&t('paused on the machine')].filter(Boolean).join(' · ')}</span>}{life&&g.agent_state?.reason&&<span className="text-sm text-muted-foreground">{g.agent_state.reason}</span>}<span className="text-xs text-muted-foreground">{stats?.last_request_at?t('Last request {n} min ago',{n:Math.max(0,Math.round((Date.now()-Date.parse(stats.last_request_at))/60000))}):stats?.last_request_hour?t('Last request around {time}',{time:new Date(stats.last_request_hour).toLocaleString(undefined,{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})}):t('No requests yet')}</span>{<PauseControl g={g} onDone={onDone}/>}</div>
    {g.paused_by_admin&&g.paused_at&&g.paused_reason&&<p className="text-sm text-muted-foreground">{g.paused_reason}</p>}
    {status.problems.map(p=><div key={p.code} className="text-sm text-warning-foreground"><p>{p.message}</p><p className="text-xs mt-1">{p.fix??t('Run garageai doctor on this machine to check and fix the problem.')}</p></div>)}
    {!life&&!status.online&&status.reason&&<p className="text-sm text-warning-foreground">{t(status.reason.text,status.reason.params)}</p>}
@@ -73,8 +72,9 @@ function GaragePage({garage:g,onDone}:{garage:GarageRow;onDone:()=>void}){
    <div className="divide-y divide-border">{models.length===0?<p className="py-3 text-sm text-muted-foreground">{t('No models registered yet')}</p>:models.map(m=>{
     const cm=catalog.find(c=>c.name===m.canonical_model),pool=cm?.pool,member=pool?.members.find(p=>p.garage===g.name);
     const requests=stats?.models.filter(s=>s.model===m.model||s.model===runtimeStatKey(m.model)).reduce((n,s)=>n+s.requests,0)??0;
-    const live=status.online&&m.offered&&m.installed&&m.status==='live'&&!m.paused_at;
-    return <div key={m.model} className="py-3 flex items-center gap-3"><div className="min-w-0 flex-1 space-y-1"><p className="text-sm font-medium break-words">{m.canonical_model}</p><p className="text-xs text-muted-foreground">{member&&pool?t('{share}% of the pool, {n} garages',{share:Math.round(member.share*100),n:pool.members.length}):t('Not in the pool')} · {t('{n} requests this week',{n:requests})}</p>{modelEnergyEfficiency(energy.data,m.model)&&<p className="text-xs text-muted-foreground tabular-nums">{modelEnergyEfficiency(energy.data,m.model)} · {t('Last 7 days')}</p>}</div><span className={`text-xs shrink-0 ${live?'text-success-foreground':'text-muted-foreground'}`}>{live?t('Live'):m.status==='testing'?t('Testing...'):m.status==='failed'?t('Failed'):t('Not offered')}</span>{g.connection_type!=='endpoint'&&<Switch aria-label={`${t('Offer')} ${m.canonical_model}`} checked={m.offered} disabled={!!pending||g.disabled} onCheckedChange={async on=>{try{await setOffered(g.name,m.model,on);}catch(e){toast.error(e instanceof Error?e.message:t('Unknown error'));}}}/>}</div>;
+    const state=availability.isLoading?'Loading status…':availability.isError?'Status unavailable':availability.forInventory(g.name,m);
+    const live=state==='For sale and answering';
+    return <div key={m.model} className="py-3 flex items-center gap-3"><div className="min-w-0 flex-1 space-y-1"><p className="text-sm font-medium break-words">{m.canonical_model}</p><p className="text-xs text-muted-foreground">{member&&pool?t('{share}% of the pool, {n} garages',{share:Math.round(member.share*100),n:pool.members.length}):t('Not in the pool')} · {t('{n} requests this week',{n:requests})}</p>{modelEnergyEfficiency(energy.data,m.model)&&<p className="text-xs text-muted-foreground tabular-nums">{modelEnergyEfficiency(energy.data,m.model)} · {t('Last 7 days')}</p>}</div><span className={`text-xs shrink-0 ${live?'text-success-foreground':'text-muted-foreground'}`}>{state}</span>{g.connection_type!=='endpoint'&&<label className="flex items-center gap-2 text-xs shrink-0">{t('For sale')}<Switch aria-label={`${t('For sale')} ${m.canonical_model}`} checked={m.offered} disabled={!!pending||g.disabled} onCheckedChange={async on=>{try{await setOffered(g.name,m.model,on);}catch(e){toast.error(e instanceof Error?e.message:t('Unknown error'));}}}/></label>}</div>;
    })}</div>
    <p className="text-xs text-muted-foreground">{t('Tokens per kWh while serving: higher is more efficient. Idle power is not counted against the model.')}</p>
    {g.connection_type!=='endpoint'&&<div className="flex items-start gap-3 border-t border-border pt-4"><Switch id={`smart-${g.id}`} checked={g.smart??false} disabled={smart.isPending||g.disabled} onCheckedChange={on=>smart.mutate({on,disk:g.smart_disk_gb??40})}/><div className="min-w-0"><label htmlFor={`smart-${g.id}`} className="text-sm font-medium cursor-pointer">{t('GarageAI manages my models')}</label><p className="text-xs text-muted-foreground mt-1 leading-relaxed">{t('We fetch models that are in demand and fit your machine, and tell you why. Uses up to {gb} GB of disk.',{gb:g.smart_disk_gb??40})}</p></div></div>}

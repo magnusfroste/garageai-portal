@@ -21,6 +21,7 @@ export const useCuratedModels = (enabledOnly = false) => {
       curatedModelService.toggleModel(id, enabled),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [QUERY_KEY] });
+      queryClient.invalidateQueries({ queryKey: ["model-availability"] });
     },
     onError: () => toast.error("Failed to update model"),
   });
@@ -58,6 +59,7 @@ export const useCuratedModels = (enabledOnly = false) => {
     error: query.error,
     refetch: query.refetch,
     toggleModel: toggleMutation.mutate,
+    isToggling: toggleMutation.isPending,
     setHuggingfaceUrl: hfUrlMutation.mutate,
     syncModels: syncMutation.mutate,
     isSyncing: syncMutation.isPending,
