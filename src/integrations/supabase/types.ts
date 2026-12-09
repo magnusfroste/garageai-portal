@@ -2258,6 +2258,28 @@ export type Database = {
         }
         Relationships: []
       }
+      starter_credit_refusals: {
+        Row: {
+          created_at: string
+          id: number
+          reason: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: number
+          reason: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: number
+          reason?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       support_messages: {
         Row: {
           body: string

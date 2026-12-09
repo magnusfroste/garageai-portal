@@ -778,6 +778,13 @@
       "when": 1796515296550,
       "tag": "0110_simplify_model_and_garage_controls",
       "breakpoints": true
+    },
+    {
+      "idx": 111,
+      "version": "7",
+      "when": 1796855884841,
+      "tag": "0111_starter_credit_refusals",
+      "breakpoints": true
     }
   ]
 }

@@ -11,6 +11,10 @@ import { autoDeploymentId, parseAutoSettings } from "../_shared/autoRoute.ts";
 
 import { bridgeVersionsSummary } from "../_shared/bridgeVersions.ts";
 import { isLiveStep } from "../_shared/onboardingLive.ts";
+const REFUSAL_REASONS = [
+  "amount_zero", "email_unconfirmed", "no_domain", "disposable_domain", "blocked_domain",
+  "blocked_mx", "ip_claimed_24h", "turnstile_failed", "rate_limited",
+] as const;
 
 const H = 3600_000;
 const BUDGET_MS = 1500;
@@ -184,6 +188,21 @@ async function sha256Hex(s: string) {
   return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)))).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+async function starterCreditSummary(admin: SupabaseClient, since: string) {
+  const [claimed, ...refused] = await Promise.all([
+    admin.from("profiles").select("id", { count: "exact", head: true }).gte("starter_credit_claimed_at", since),
+    ...REFUSAL_REASONS.map(reason => admin.from("starter_credit_refusals")
+      .select("id", { count: "exact", head: true }).gte("created_at", since).eq("reason", reason)),
+  ]);
+  if (claimed.error || refused.some(result => result.error)) throw new Error("Starter credit counts unavailable");
+  const byReason = Object.fromEntries(REFUSAL_REASONS.map((reason, index) => [reason, refused[index].count ?? 0]));
+  return {
+    claimed_24h: claimed.count ?? 0,
+    refused_24h: refused.reduce((sum, result) => sum + (result.count ?? 0), 0),
+    refused_by_reason_24h: byReason,
+  };
+}
+
 /** Last-30-day buyer funnel; first successful request comes from customer hourly stats (internal keys excluded). */
 // deno-lint-ignore no-explicit-any
 async function buyers30d(admin: any) {
@@ -228,7 +247,7 @@ Deno.serve(async (req) => {
     const now = Date.now(), d1 = new Date(now - 24 * H).toISOString(), d7 = new Date(now - 7 * 24 * H).toISOString();
     const base = await timed(getProxyBaseUrl(admin), null as string | null);
 
-    const [profilesRes, keysRes, chatsRes, txRes, spend1, spend7, pending, ops, onb, activity, funnel, auto, versions, buyerFunnel30d, supportRes, energy, mailRes] = await Promise.all([
+    const [profilesRes, keysRes, chatsRes, txRes, spend1, spend7, pending, ops, onb, activity, funnel, auto, versions, buyerFunnel30d, supportRes, energy, mailRes, starterCredit] = await Promise.all([
       admin.from("profiles").select("id, created_at, litellm_user_id, starting_credit_usd, purchased_credits_usd"),
       admin.from("api_keys").select("user_id, key_value, litellm_token"),
       admin.from("chat_conversations").select("user_id, updated_at").gte("updated_at", d7),
@@ -238,6 +257,7 @@ Deno.serve(async (req) => {
       timed(pendingCheckouts(), null),
       operators(admin), onboarding(admin), adminActivity(admin), timed(onboardingFunnel(admin), null), timed(autoSummary(admin, base, master), null), timed(bridgeVersions(admin), null), timed(buyers30d(admin), null),
       admin.rpc("support_stats"), timed(energySummary(admin), null), admin.rpc("event_mail_stats"),
+      starterCreditSummary(admin, d1),
     ]);
     const profiles = (profilesRes.data || []) as Array<{ id: string; created_at: string; litellm_user_id: string | null; starting_credit_usd: number; purchased_credits_usd: number }>;
     const keyOwner = new Map<string, string>();
@@ -279,6 +299,7 @@ Deno.serve(async (req) => {
       first_goal: buyerFunnel30d?.firstGoal ?? null,
       support: supportRes.error ? null : supportRes.data,
       mail: mailRes.error ? null : mailRes.data,
+      starter_credit: starterCredit,
       credits: { topups_24h: sum(d1), topups_7d: sum(d7), outstanding_balance_usd: outstanding == null ? null : round(outstanding) },
       stripe: { last_webhook_at: null, last_topup_at: tx[0]?.created_at ?? null, failed_webhooks_24h: null, pending_checkouts: pending },
       operators: ops,

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { handleClaim, NOT_ELIGIBLE_BODY, type ClaimDependencies, type ClaimedProfile } from "../../supabase/functions/claim-starter-credit/handler";
+import { handleClaim, NOT_ELIGIBLE_BODY, type ClaimDependencies, type ClaimedProfile, type RefusalReason } from "../../supabase/functions/claim-starter-credit/handler";
 import { starterCreditService } from "../../src/models/services/starterCreditService";
 
 const profile: ClaimedProfile = { id: "account-a", starting_credit_usd: 5, purchased_credits_usd: 12 };
@@ -7,7 +7,7 @@ const request = (token: unknown = "turnstile-token", jwt = "verified-jwt", heade
   method: "POST", headers: { Authorization: `Bearer ${jwt}`, "Content-Type": "application/json", ...headers }, body: JSON.stringify({ token }),
 });
 function fixture() {
-  const calls = { claims: [] as string[], sync: [] as ClaimedProfile[], attempts: 0, verifies: 0, ipChecks: 0, ipRecords: [] as string[], deletions: [] as string[] };
+  const calls = { claims: [] as string[], sync: [] as ClaimedProfile[], attempts: 0, verifies: 0, ipChecks: 0, ipRecords: [] as string[], deletions: [] as string[], refusals: [] as Array<{ userId: string; reason: RefusalReason }> };
   let claimed = false;
   const deps: ClaimDependencies = {
     secret: "test-only-secret",
@@ -22,6 +22,7 @@ function fixture() {
     resolveMx: async () => [],
     ipAlreadyClaimed: async () => { calls.ipChecks++; return false; },
     recordIpClaim: async (_ipHash, userId) => { calls.ipRecords.push(userId); },
+    recordRefusal: async (userId, reason) => { calls.refusals.push({ userId, reason }); },
     hashIp: async ip => {
       const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(ip));
       return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
@@ -49,6 +50,7 @@ test("missing Turnstile secret fails closed and grants nothing", async () => {
   expect((await handleClaim(request(), deps)).status).toBe(503);
   expect(calls.claims).toEqual([]);
   expect(calls.verifies).toBe(0);
+  expect(calls.refusals).toEqual([]);
 });
 
 test("failed verification never grants starter credit", async () => {
@@ -56,6 +58,7 @@ test("failed verification never grants starter credit", async () => {
   deps.verify = async () => false;
   expect((await handleClaim(request(), deps)).status).toBe(400);
   expect(calls.claims).toEqual([]);
+  expect(calls.refusals).toEqual([{ userId: "account-a", reason: "turnstile_failed" }]);
 });
 
 test("JWT identity alone determines the account being credited", async () => {
@@ -73,6 +76,10 @@ test("five attempts are allowed and the sixth is blocked before verification", a
   expect((await handleClaim(request(), deps)).status).toBe(429);
   expect(calls.verifies).toBe(5);
   expect(calls.claims).toEqual([]);
+  expect(calls.refusals).toEqual([
+    ...Array.from({ length: 5 }, () => ({ userId: "account-a", reason: "turnstile_failed" })),
+    { userId: "account-a", reason: "rate_limited" },
+  ]);
 });
 
 test("successful claim returns the configured amount and syncs starting plus purchased profile", async () => {
@@ -80,6 +87,7 @@ test("successful claim returns the configured amount and syncs starting plus pur
   expect(await handleClaim(request(), deps)).toEqual({ status: 200, body: { credit: 5 } });
   expect(calls.sync).toEqual([profile]);
   expect(calls.sync[0].starting_credit_usd + calls.sync[0].purchased_credits_usd).toBe(17);
+  expect(calls.refusals).toEqual([]);
 });
 
 test("concurrent verified requests grant once and duplicate claims return 409", async () => {
@@ -101,6 +109,7 @@ test("empty and oversized tokens are rejected without a grant", async () => {
     const { deps, calls } = fixture();
     expect((await handleClaim(request(token), deps)).status).toBe(400);
     expect(calls.claims).toEqual([]);
+    expect(calls.refusals).toEqual([{ userId: "account-a", reason: "turnstile_failed" }]);
   }
 });
 
@@ -111,6 +120,7 @@ test("unconfirmed email is refused before attempts and Turnstile", async () => {
   expect(calls.attempts).toBe(0);
   expect(calls.verifies).toBe(0);
   expect(calls.claims).toEqual([]);
+  expect(calls.refusals).toEqual([{ userId: "account-a", reason: "email_unconfirmed" }]);
 });
 
 test("a listed disposable domain is refused without recording an attempt", async () => {
@@ -120,6 +130,7 @@ test("a listed disposable domain is refused without recording an attempt", async
   expect(calls.attempts).toBe(0);
   expect(calls.verifies).toBe(0);
   expect(calls.deletions).toEqual(["gateway:gateway-a", "auth:account-a"]);
+  expect(calls.refusals).toEqual([{ userId: "account-a", reason: "disposable_domain" }]);
 });
 
 test("a parent-domain blocklist match is refused", async () => {
@@ -129,6 +140,7 @@ test("a parent-domain blocklist match is refused", async () => {
   await expectRefusal(deps);
   expect(calls.attempts).toBe(0);
   expect(calls.deletions).toEqual(["gateway:gateway-a", "auth:account-a"]);
+  expect(calls.refusals).toEqual([{ userId: "account-a", reason: "disposable_domain" }]);
 });
 
 test("an explicitly blocked domain is refused", async () => {
@@ -137,6 +149,7 @@ test("an explicitly blocked domain is refused", async () => {
   await expectRefusal(deps);
   expect(calls.verifies).toBe(0);
   expect(calls.deletions).toEqual(["gateway:gateway-a", "auth:account-a"]);
+  expect(calls.refusals).toEqual([{ userId: "account-a", reason: "blocked_domain" }]);
 });
 
 test("a blocked MX suffix is refused", async () => {
@@ -146,6 +159,7 @@ test("a blocked MX suffix is refused", async () => {
   expect(calls.attempts).toBe(0);
   expect(calls.verifies).toBe(0);
   expect(calls.deletions).toEqual(["gateway:gateway-a", "auth:account-a"]);
+  expect(calls.refusals).toEqual([{ userId: "account-a", reason: "blocked_mx" }]);
 });
 
 test("DNS failure does not block an otherwise eligible claim", async () => {
@@ -162,6 +176,7 @@ test("an IP already claimed within 24 hours is refused before attempts and Turns
   expect(calls.ipChecks).toBe(1);
   expect(calls.attempts).toBe(0);
   expect(calls.verifies).toBe(0);
+  expect(calls.refusals).toEqual([{ userId: "account-a", reason: "ip_claimed_24h" }]);
 });
 
 test("a successful claim stores only the injected IP hash with the account", async () => {
@@ -190,6 +205,7 @@ test("zero configured amount refuses before account checks, attempts and Turnsti
   expect(calls.attempts).toBe(0);
   expect(calls.verifies).toBe(0);
   expect(calls.claims).toEqual([]);
+  expect(calls.refusals).toEqual([{ userId: "account-a", reason: "amount_zero" }]);
 });
 
 test("claim card is eligible only for unclaimed accounts with a positive default", () => {
@@ -283,3 +299,42 @@ for (const reason of ["unconfirmed", "IP", "zero amount", "rate limit", "Turnsti
     expect(guardChecks).toBe(0);
   });
 }
+
+test("email without a domain records no_domain", async () => {
+  const { deps, calls } = fixture();
+  deps.account = async () => ({ email: "invalid", emailConfirmedAt: "2026-12-01T00:00:00Z" });
+  await expectRefusal(deps);
+  expect(calls.refusals).toEqual([{ userId: "account-a", reason: "no_domain" }]);
+  expect(calls.attempts).toBe(0);
+});
+
+for (const path of ["eligibility", "disposable", "rate limit", "Turnstile", "invalid token"] as const) {
+  test(`recordRefusal failure preserves ${path} response and cleanup`, async () => {
+    const { deps, calls } = fixture();
+    let recorded = 0;
+    deps.recordRefusal = async () => { recorded++; throw new Error("Storage unavailable"); };
+    if (path === "eligibility") deps.amount = async () => 0;
+    if (path === "disposable") deps.disposableDomains = async () => new Set(["example.com"]);
+    if (path === "rate limit") deps.attempt = async () => false;
+    if (path === "Turnstile") deps.verify = async () => false;
+    const result = await handleClaim(request(path === "invalid token" ? "" : "token"), deps);
+    expect(result).toEqual(path === "eligibility" || path === "disposable"
+      ? { status: 403, body: NOT_ELIGIBLE_BODY }
+      : path === "rate limit"
+        ? { status: 429, body: { error: "Too many attempts. Please try again in an hour." } }
+        : { status: 400, body: { error: "Verification failed, please try again" } });
+    expect(recorded).toBe(1);
+    expect(calls.deletions).toEqual(path === "disposable" ? ["gateway:gateway-a", "auth:account-a"] : []);
+  });
+}
+
+test("disposable refusal is recorded before the account is deleted", async () => {
+  const { deps, calls } = fixture();
+  deps.disposableDomains = async () => new Set(["example.com"]);
+  deps.deleteAuthUser = async id => {
+    expect(calls.refusals).toEqual([{ userId: "account-a", reason: "disposable_domain" }]);
+    calls.deletions.push(`auth:${id}`);
+  };
+  await expectRefusal(deps);
+  expect(calls.deletions).toEqual(["gateway:gateway-a", "auth:account-a"]);
+});

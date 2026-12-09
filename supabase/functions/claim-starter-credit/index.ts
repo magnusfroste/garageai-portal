@@ -135,6 +135,10 @@ Deno.serve(async req => {
         const { error } = await admin.from("starter_credit_ip_claims").insert({ ip_hash: ipHash, user_id: userId });
         if (error) throw error;
       },
+      recordRefusal: async (userId, reason) => {
+        const { error } = await admin.from("starter_credit_refusals").insert({ user_id: userId, reason });
+        if (error) throw error;
+      },
       attempt: async userId => {
         const { data, error } = await admin.rpc("starter_credit_attempt", { p_user_id: userId });
         if (error) throw error;

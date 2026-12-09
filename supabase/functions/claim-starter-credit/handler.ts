@@ -20,6 +20,12 @@ export interface DisposableDeletionGuard {
   hasUsage: boolean;
 }
 
+export const REFUSAL_REASONS = [
+  "amount_zero", "email_unconfirmed", "no_domain", "disposable_domain", "blocked_domain",
+  "blocked_mx", "ip_claimed_24h", "turnstile_failed", "rate_limited",
+] as const;
+export type RefusalReason = typeof REFUSAL_REASONS[number];
+
 export interface ClaimDependencies {
   secret?: string;
   authenticate: (jwt: string) => Promise<string | null>;
@@ -33,6 +39,7 @@ export interface ClaimDependencies {
   resolveMx: (domain: string) => Promise<string[]>;
   ipAlreadyClaimed: (ipHash: string) => Promise<boolean>;
   recordIpClaim: (ipHash: string, userId: string) => Promise<void>;
+  recordRefusal: (userId: string, reason: RefusalReason) => Promise<void>;
   hashIp: (ip: string) => Promise<string>;
   attempt: (userId: string) => Promise<boolean>;
   verify: (secret: string, token: string, req: Request) => Promise<boolean>;
@@ -63,12 +70,29 @@ function domainIsListed(domain: string, blocked: Set<string>): boolean {
 
 export async function handleClaim(req: Request, deps: ClaimDependencies): Promise<{ status: number; body: Record<string, unknown> }> {
   const error = (status: number, message: string) => ({ status, body: { error: message } });
-  const refuse = (userId: string, reason: string) => {
+  const recordRefusal = async (userId: string, reason: RefusalReason) => {
+    try {
+      await deps.recordRefusal(userId, reason);
+    } catch {
+      console.log(`Starter credit refusal recording failed for ${userId}: ${reason}`);
+    }
+  };
+  const reasonCodes: Record<string, RefusalReason> = {
+    "starter credit amount is zero": "amount_zero",
+    "email is not confirmed": "email_unconfirmed",
+    "account email has no domain": "no_domain",
+    "disposable email domain": "disposable_domain",
+    "extra blocked email domain": "blocked_domain",
+    "blocked mail exchange": "blocked_mx",
+    "IP already claimed within 24 hours": "ip_claimed_24h",
+  };
+  const refuse = async (userId: string, reason: string) => {
     console.log(`Starter credit refused for ${userId}: ${reason}`);
+    await recordRefusal(userId, reasonCodes[reason]);
     return { status: 403, body: { ...NOT_ELIGIBLE_BODY } };
   };
   const refuseDisposable = async (userId: string, domain: string, reason: string) => {
-    const response = refuse(userId, reason);
+    const response = await refuse(userId, reason);
     let guard: DisposableDeletionGuard | null;
     try {
       guard = await deps.deletionGuard(userId);
@@ -141,12 +165,19 @@ export async function handleClaim(req: Request, deps: ClaimDependencies): Promis
   }
 
   if (!deps.secret) return error(503, "Starter credit is temporarily unavailable");
-  if (!await deps.attempt(userId)) return error(429, "Too many attempts. Please try again in an hour.");
+  if (!await deps.attempt(userId)) {
+    await recordRefusal(userId, "rate_limited");
+    return error(429, "Too many attempts. Please try again in an hour.");
+  }
   const body = await req.json().catch(() => null);
   if (!body || typeof body.token !== "string" || !body.token.trim() || body.token.length > 2048) {
+    await recordRefusal(userId, "turnstile_failed");
     return error(400, "Verification failed, please try again");
   }
-  if (!await deps.verify(deps.secret, body.token, req)) return error(400, "Verification failed, please try again");
+  if (!await deps.verify(deps.secret, body.token, req)) {
+    await recordRefusal(userId, "turnstile_failed");
+    return error(400, "Verification failed, please try again");
+  }
   const profile = await deps.claim(userId);
   if (!profile) return error(409, "Starter credit already claimed");
   if (ipHash) await deps.recordIpClaim(ipHash, userId);
