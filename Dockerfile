@@ -7,7 +7,9 @@
 
 FROM node:22-bookworm-slim AS web
 WORKDIR /src
-RUN corepack enable
+# pnpm pinned: corepack otherwise takes the newest, and newer pnpm (12 in the build that failed) no longer reads package.json's
+# "pnpm.overrides" (which Lovable keeps there), so the frozen install refuses the lockfile.
+RUN corepack enable && corepack prepare pnpm@10.28.0 --activate
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN HUSKY=0 pnpm install --frozen-lockfile --ignore-scripts
 COPY . .
