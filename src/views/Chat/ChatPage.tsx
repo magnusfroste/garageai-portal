@@ -88,7 +88,8 @@ export const ChatPage = () => {
   const { supportsTools } = useToolSupport();
   const webSearchAvailable = !!selectedModel && supportsTools(selectedModel);
   const [webSearch, toggleWebSearch] = useWebSearchPreference();
-  const { isStreaming, isReasoning, run, stopStreaming } = useChatStream(convs.setMessagesFor);
+  const { isStreaming, isReasoning, outOfCredits, clearOutOfCredits, run, stopStreaming } = useChatStream(convs.setMessagesFor);
+  useEffect(() => { clearOutOfCredits(); }, [convs.activeId, clearOutOfCredits]);
 
   // When sync is on, pull account conversations into the local list once.
   const mergedRef = useRef(false);
@@ -299,7 +300,7 @@ export const ChatPage = () => {
         ) : (
           <>
             <div ref={scroll.ref} onScroll={scroll.onScroll} className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden [overflow-anchor:none]">
-              <ChatMessageList messages={messages} isStreaming={isStreaming} isReasoning={isReasoning} onRegenerate={handleRegenerate} onEdit={handleEdit} modelDisplayName={modelDisplayName} />
+              <ChatMessageList messages={messages} isStreaming={isStreaming} isReasoning={isReasoning} onRegenerate={handleRegenerate} onEdit={handleEdit} modelDisplayName={modelDisplayName} outOfCredits={outOfCredits} />
             </div>
             {!scroll.atBottom && (
               <Button

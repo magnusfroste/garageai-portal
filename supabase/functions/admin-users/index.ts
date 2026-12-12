@@ -2,6 +2,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { getProxyBaseUrl } from "../_shared/proxyConfig.ts";
 import { ensureLiteLLMUser } from "../_shared/litellmUsers.ts";
+import { latestUnclaimedRefusals } from "./starterRefusals.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -59,13 +60,25 @@ serve(async (req: Request) => {
   if (req.method === "GET") {
     const { data: profiles, error: profilesError } = await supabase
       .from("profiles")
-      .select("id, full_name, email, company, litellm_user_id, starting_credit_usd, purchased_credits_usd, created_at, terms_version")
+      .select("id, full_name, email, company, litellm_user_id, starting_credit_usd, purchased_credits_usd, starter_credit_claimed_at, created_at, terms_version")
       .order("created_at", { ascending: false });
 
     if (profilesError) {
       console.error("Error fetching profiles:", profilesError);
       return jsonResponse({ error: "Failed to fetch users" }, 500);
     }
+
+    const refusalSince = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+    const { data: refusals, error: refusalError } = await supabase
+      .from("starter_credit_refusals")
+      .select("user_id, reason, created_at")
+      .gte("created_at", refusalSince)
+      .order("created_at", { ascending: false });
+    if (refusalError) {
+      console.error("Error fetching starter credit refusals:", refusalError);
+      return jsonResponse({ error: "Failed to fetch users" }, 500);
+    }
+    const refusalMap = latestUnclaimedRefusals(profiles, refusals || [], Date.now());
 
     // Get API key counts per user
     const { data: keyCounts, error: keyError } = await supabase
@@ -114,6 +127,7 @@ serve(async (req: Request) => {
     const users = profiles.map((p: any) => ({
       ...p,
       api_key_count: keyCountMap[p.id] || 0,
+      starter_credit_refusal: p.starter_credit_claimed_at ? null : refusalMap[p.id] || null,
       litellm_budget: budgetMap[p.id] || null,
     }));
 

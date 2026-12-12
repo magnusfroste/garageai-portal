@@ -28,6 +28,8 @@ export const AdminPanel = () => {
     isAdminLoading,
     updateBudget,
     isUpdating,
+    grantStarterCredit,
+    grantingUserId,
   } = useAdminData();
 
   const [editUser, setEditUser] = useState<AdminUser | null>(null);
@@ -120,6 +122,8 @@ export const AdminPanel = () => {
               <UserTable
                 users={users}
                 onEdit={handleEdit}
+                onGrantStarterCredit={(userId) => grantStarterCredit({ userId })}
+                grantingUserId={grantingUserId}
                 isUpdating={isUpdating}
               />
             )}

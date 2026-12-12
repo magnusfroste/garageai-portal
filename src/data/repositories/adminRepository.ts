@@ -87,6 +87,16 @@ export class AdminRepository {
     return !!data;
   }
 
+  async grantStarterCredit(userId: string): Promise<{ credit: number }> {
+    const headers = await this.getAuthHeaders();
+    const response = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/grant-starter-credit`, {
+      method: "POST", headers, body: JSON.stringify({ user_id: userId }),
+    });
+    const data = await response.json().catch(() => null);
+    if (!response.ok) throw new Error(data?.error || "Failed to grant starter credit");
+    return data;
+  }
+
   async repairLiteLLMUsers(): Promise<{ repaired: number; failed: number }> {
     const headers = await this.getAuthHeaders();
     const response = await fetch(this.functionUrl, { method: "PATCH", headers, body: JSON.stringify({ action: "repair_litellm_users" }) });

@@ -1,5 +1,7 @@
 # Roadmap
 
+- [x] New-user credits/keys/chat path: explanatory persisted refusals, confirmed admin grants, reordered checklist, key examples/tests, shared 402 cards, low-balance warning, credit-gated show-once default keys and Free badges. Four functions deployed; 597 tests pass/1 skip with the same 4 existing failures and 1 startup error; typecheck clean. Isolated desktop browser checks passed without live writes; anonymous deployed-function checks return 401. No shared backend files changed.
+
 - [x] Starter-credit refusal recording: migration 0111 verified service-only, no FK/personal details; responses and deletion preserved; both functions deployed. 44 focused tests pass; full suite 576 pass/1 skip/4 existing failures/1 existing semver startup error. Authenticated live Ops 200 shows claimed/refused counts matching database (0/0); no live claim or account deletion performed; shared files unchanged.
 
 - [x] Four availability controls: migration 0110 verified (zero legacy model pauses/disabled garages), atomic both-tier model Block/Unblock, shared modelAvailability status, private-safe admin garage pause retained; no shared backend files changed; set-garage-paused deployed; 38 focused tests pass; full suite 569 pass/1 skip/4 fail/1 startup error. Desktop/mobile isolated save/readback passes; live signed-in verification unavailable (no requester account).

@@ -1,5 +1,8 @@
 import { buyerNeedsFirstAnswer } from "@/models/services/buyerFirstAnswer";
-import { creditsText } from "@/models/services/credits";
+import { creditsText, needsCreditWarning } from "@/models/services/credits";
+import { defaultKeyDisplayAvailable, defaultKeyTimingAllowed } from "@/models/services/defaultKeyTiming";
+import { useStarterCredit } from "@/hooks/useStarterCredit";
+import { cn } from "@/lib/utils";
 import { useEffect } from "react";
 import { Navigate, Outlet, useNavigate, useLocation } from "react-router-dom";
 import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
@@ -46,11 +49,17 @@ const SignedInLayout = () => {
   const navigate = useNavigate();
   const { profile } = useProfile();
   const { budget, refetch: refreshBudget } = useUserBudget();
+  const starterCredit = useStarterCredit();
   useLitellmUser();
-  const defaultKey = useDefaultKey(profile);
   const location = useLocation();
   const firstRequest = useBuyerFirstRequest(profile?.signup_intent === "buyer");
   const inlineTerms = (location.pathname === "/dashboard/keys" && new URLSearchParams(location.search).has("setup")) || (buyerNeedsFirstAnswer(profile?.signup_intent, firstRequest.data ?? null, profile?.first_goal) && (location.pathname === "/dashboard" || (location.pathname === "/dashboard/keys" && !location.search.includes("manage=1"))));
+  const defaultKey = useDefaultKey(profile, defaultKeyDisplayAvailable(location.pathname, inlineTerms) && defaultKeyTimingAllowed({
+    settingsLoaded: !starterCredit.settingsLoading,
+    starterAmount: starterCredit.amount,
+    refused: starterCredit.refused,
+    budgetRemaining: budget?.budget_remaining,
+  }));
   const inlineKey = location.pathname === "/dashboard/chat" || inlineTerms;
 
   useEffect(() => {
@@ -75,8 +84,8 @@ const SignedInLayout = () => {
             <div className="flex items-center gap-1 shrink-0">
               <SupportHeaderButton />
               {budget && (
-                <Button variant="outline" size="sm" className="h-8 gap-1.5" onClick={() => navigate("/dashboard/credits")} title={t("Remaining balance")}>
-                  <Wallet className="w-3.5 h-3.5 text-primary" />
+                <Button variant="outline" size="sm" className={cn("h-8 gap-1.5", needsCreditWarning(budget.budget_remaining) && "border-warning-border bg-warning-surface text-warning-foreground hover:bg-warning-surface/80")} onClick={() => navigate("/dashboard/credits")} title={t("Remaining balance")}>
+                  <Wallet className={cn("w-3.5 h-3.5", needsCreditWarning(budget.budget_remaining) ? "text-warning-foreground" : "text-primary")} />
                   <span className="tabular-nums">{formatBalance(budget.budget_remaining)}</span>
                 </Button>
               )}

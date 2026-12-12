@@ -26,6 +26,14 @@ export const useAdminData = () => {
       toast.error(`Failed to update budget: ${error.message}`);
     },
   });
+  const grantStarterCreditMutation = useMutation({
+    mutationFn: ({ userId }: { userId: string }) => adminService.grantStarterCredit(userId),
+    onSuccess: (result) => {
+      queryClient.invalidateQueries({ queryKey: ["admin-users"] });
+      toast.success(`Starter credit granted: ${result.credit} credits`);
+    },
+    onError: (error: Error) => toast.error(`Failed to grant starter credit: ${error.message}`),
+  });
   const repairMutation = useMutation({
     mutationFn: () => adminService.repairLiteLLMUsers(),
     onSuccess: (r) => { queryClient.invalidateQueries({ queryKey: ["admin-users"] }); toast.success(`Repaired ${r.repaired} LiteLLM users${r.failed ? `; ${r.failed} failed` : ""}`); },
@@ -41,6 +49,8 @@ export const useAdminData = () => {
     isAdminLoading: isAdminQuery.isLoading,
     updateBudget: updateBudgetMutation.mutate,
     isUpdating: updateBudgetMutation.isPending,
+    grantStarterCredit: grantStarterCreditMutation.mutate,
+    grantingUserId: grantStarterCreditMutation.isPending ? grantStarterCreditMutation.variables?.userId ?? null : null,
     repairUsers: repairMutation.mutate,
     isRepairing: repairMutation.isPending,
   };

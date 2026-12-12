@@ -5,7 +5,7 @@ export class ProfileRepository {
   async findById(userId: string): Promise<Profile | null> {
     const { data, error } = await supabase
       .from("profiles")
-      .select("full_name, email, company, purchased_credits_usd, signup_intent, onboarding_done, terms_version, terms_accepted_at, terms_notice_dismissed_version, chat_sync, default_key_at, first_goal")
+      .select("full_name, email, company, purchased_credits_usd, starter_credit_claimed_at, signup_intent, onboarding_done, terms_version, terms_accepted_at, terms_notice_dismissed_version, chat_sync, default_key_at, first_goal")
       .eq("id", userId)
       .single();
 

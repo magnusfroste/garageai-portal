@@ -15,6 +15,7 @@ import { t } from '@/i18n';
 
 const SupportUIContext=createContext<{open:()=>void;unread:boolean;header:boolean;available:boolean;hasThread:boolean}>({open:()=>{},unread:false,header:false,available:false,hasThread:false});
 export function SupportHeaderButton(){const ui=useContext(SupportUIContext);if(!ui.available)return null;return <Button variant="ghost" size="icon" className={ui.header?'relative h-8 w-8':'relative h-8 w-8 md:hidden'} onClick={ui.open} aria-label={t('Ask Magnus')} title={t('Ask Magnus')}><MessageCircle className="h-4 w-4"/>{ui.unread && <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-primary"/>}</Button>;}
+export function ContactSupportLink(){const ui=useContext(SupportUIContext);return <Button variant="link" className="h-auto p-0" onClick={ui.open}>{t('Contact support')}</Button>;}
 
 export function AccountSupportButton(){const ui=useContext(SupportUIContext);if(!ui.hasThread && !ui.available)return null;return <section className="space-y-2"><h2 className="text-lg font-semibold">{t('Support')}</h2><Button variant="outline" onClick={ui.open}><MessageCircle className="mr-2 h-4 w-4"/>{t(ui.available?'Ask Magnus':'Read support replies')}{ui.unread && <span className="ml-2 h-2 w-2 rounded-full bg-primary"/>}</Button></section>;}
 

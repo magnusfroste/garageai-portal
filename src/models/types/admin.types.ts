@@ -11,6 +11,8 @@ export interface AdminUser {
   created_at: string;
   terms_version: string | null;
   api_key_count?: number;
+  starter_credit_claimed_at?: string | null;
+  starter_credit_refusal?: { reason: string; created_at: string } | null;
 }
 
 export interface UpdateUserPayload {

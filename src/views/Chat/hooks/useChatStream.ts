@@ -25,16 +25,19 @@ type SetFor = (id: string, updater: React.SetStateAction<ChatMessage[]>) => void
 export const useChatStream = (setMessagesFor: SetFor) => {
   const [isStreaming, setIsStreaming] = useState(false);
   const [isReasoning, setIsReasoning] = useState(false);
+  const [outOfCredits, setOutOfCredits] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const streamingRef = useRef(false);
 
   const stopStreaming = useCallback(() => abortRef.current?.abort(), []);
+  const clearOutOfCredits = useCallback(() => setOutOfCredits(null), []);
 
   const run = useCallback(async (o: RunOptions) => {
     if (streamingRef.current || !o.convId) return;
     streamingRef.current = true;
     setIsStreaming(true);
     setIsReasoning(false);
+    setOutOfCredits(null);
 
     // Replace the conversation with the history, plus an empty assistant slot.
     let answer: ChatMessage = { role: "assistant", content: "", meta: { model: o.modelId } };
@@ -152,6 +155,8 @@ export const useChatStream = (setMessagesFor: SetFor) => {
       }
       if (e instanceof Error && e.message === "key_unavailable") {
         toast.error(keyCreateFailedMessage());
+      } else if (e instanceof GatewayHttpError && e.status === 402) {
+        setOutOfCredits(e.message);
       } else if (e instanceof GatewayHttpError && e.status === 503 && o.modelId.startsWith('mine/')) {
         toast.error(e.message || t('Your machine is not answering right now.'));
       } else {
@@ -167,5 +172,5 @@ export const useChatStream = (setMessagesFor: SetFor) => {
     }
   }, [setMessagesFor]);
 
-  return { isStreaming, isReasoning, run, stopStreaming };
+  return { isStreaming, isReasoning, outOfCredits, clearOutOfCredits, run, stopStreaming };
 };

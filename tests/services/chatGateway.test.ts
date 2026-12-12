@@ -143,6 +143,14 @@ describe("chatGateway", () => {
     expect(ev.contents.join("")).toBe("hej!");
   });
 
+  it('preserves a budget_exceeded 402 message for the out-of-credits card', async () => {
+    globalThis.fetch = mock(async () => Response.json({ error: { type: 'budget_exceeded', message: 'Your credit balance is too low.' } }, { status: 402 })) as typeof fetch;
+    const err = await streamChat({ keyValue: 'test-key', model: 'garageai/auto', messages: [{ role: 'user', content: 'hi' }], signal: new AbortController().signal }, events()).catch(e => e);
+    expect(err).toBeInstanceOf(GatewayHttpError);
+    expect(err.status).toBe(402);
+    expect(err.message).toBe('Your credit balance is too low.');
+  });
+
   it('preserves the plain gateway message for a private-machine 503 without retrying', async () => {
     let calls = 0;
     globalThis.fetch = mock(async () => { calls++; return Response.json({ error: { message: 'Your machine is asleep. Wake it and try again.' } }, { status: 503 }); }) as typeof fetch;

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { handleClaim, NOT_ELIGIBLE_BODY, type ClaimDependencies, type ClaimedProfile, type RefusalReason } from "../../supabase/functions/claim-starter-credit/handler";
+import { handleClaim, NOT_ELIGIBLE_BODY, IP_CLAIMED_BODY, EMAIL_UNCONFIRMED_BODY, type ClaimDependencies, type ClaimedProfile, type RefusalReason } from "../../supabase/functions/claim-starter-credit/handler";
 import { starterCreditService } from "../../src/models/services/starterCreditService";
 
 const profile: ClaimedProfile = { id: "account-a", starting_credit_usd: 5, purchased_credits_usd: 12 };
@@ -40,8 +40,8 @@ function fixture() {
   return { deps, calls };
 }
 
-async function expectRefusal(deps: ClaimDependencies, req = request("token", "verified-jwt", { "cf-connecting-ip": "203.0.113.10" })) {
-  expect(await handleClaim(req, deps)).toEqual({ status: 403, body: NOT_ELIGIBLE_BODY });
+async function expectRefusal(deps: ClaimDependencies, req = request("token", "verified-jwt", { "cf-connecting-ip": "203.0.113.10" }), body = NOT_ELIGIBLE_BODY) {
+  expect(await handleClaim(req, deps)).toEqual({ status: 403, body });
 }
 
 test("missing Turnstile secret fails closed and grants nothing", async () => {
@@ -116,7 +116,7 @@ test("empty and oversized tokens are rejected without a grant", async () => {
 test("unconfirmed email is refused before attempts and Turnstile", async () => {
   const { deps, calls } = fixture();
   deps.account = async () => ({ email: "person@example.com", emailConfirmedAt: null });
-  await expectRefusal(deps);
+  await expectRefusal(deps, request("token", "verified-jwt", { "cf-connecting-ip": "203.0.113.10" }), EMAIL_UNCONFIRMED_BODY);
   expect(calls.attempts).toBe(0);
   expect(calls.verifies).toBe(0);
   expect(calls.claims).toEqual([]);
@@ -172,7 +172,7 @@ test("DNS failure does not block an otherwise eligible claim", async () => {
 test("an IP already claimed within 24 hours is refused before attempts and Turnstile", async () => {
   const { deps, calls } = fixture();
   deps.ipAlreadyClaimed = async ipHash => { calls.ipChecks++; return /^[a-f0-9]{64}$/.test(ipHash); };
-  await expectRefusal(deps);
+  await expectRefusal(deps, request("token", "verified-jwt", { "cf-connecting-ip": "203.0.113.10" }), IP_CLAIMED_BODY);
   expect(calls.ipChecks).toBe(1);
   expect(calls.attempts).toBe(0);
   expect(calls.verifies).toBe(0);

@@ -3,6 +3,7 @@ export interface Profile {
   email: string;
   company: string | null;
   purchased_credits_usd: number;
+  starter_credit_claimed_at?: string | null;
   signup_intent: "buyer" | "operator" | null;
   onboarding_done: boolean;
   terms_version: string | null;

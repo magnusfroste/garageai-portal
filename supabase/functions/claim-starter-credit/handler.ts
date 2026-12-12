@@ -52,6 +52,18 @@ export const NOT_ELIGIBLE_BODY = {
   message: "Starter credit isn't available for this account. Add credits to get started.",
 };
 
+export const IP_CLAIMED_BODY = {
+  ...NOT_ELIGIBLE_BODY,
+  reason: "ip_claimed_24h",
+  message: "Starter credit has already been claimed from your network in the last 24 hours. You can add credits now, or contact support if you think this is wrong.",
+};
+
+export const EMAIL_UNCONFIRMED_BODY = {
+  ...NOT_ELIGIBLE_BODY,
+  reason: "email_unconfirmed",
+  message: "Confirm your email address first, then claim your starter credit.",
+};
+
 export const EXTRA_BLOCKED_DOMAINS = ["rurasa.my.id"];
 export const BLOCKED_MX_SUFFIXES = ["erinn.biz"];
 
@@ -88,8 +100,10 @@ export async function handleClaim(req: Request, deps: ClaimDependencies): Promis
   };
   const refuse = async (userId: string, reason: string) => {
     console.log(`Starter credit refused for ${userId}: ${reason}`);
-    await recordRefusal(userId, reasonCodes[reason]);
-    return { status: 403, body: { ...NOT_ELIGIBLE_BODY } };
+    const code = reasonCodes[reason];
+    await recordRefusal(userId, code);
+    const body = code === "ip_claimed_24h" ? IP_CLAIMED_BODY : code === "email_unconfirmed" ? EMAIL_UNCONFIRMED_BODY : NOT_ELIGIBLE_BODY;
+    return { status: 403, body: { ...body } };
   };
   const refuseDisposable = async (userId: string, domain: string, reason: string) => {
     const response = await refuse(userId, reason);

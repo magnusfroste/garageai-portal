@@ -38,6 +38,8 @@ export const AdminPage = () => {
     isAdminLoading,
     updateBudget,
     isUpdating,
+    grantStarterCredit,
+    grantingUserId,
     repairUsers,
     isRepairing,
   } = useAdminData();
@@ -93,7 +95,7 @@ export const AdminPage = () => {
             <div className="text-center py-12 text-destructive">{t("Failed to load users.")} <Button variant="link" onClick={() => refetch()}>{t("Try again")}</Button></div>
           )}
           {!isLoading && !isError && (
-            <UserTable users={users} onEdit={handleEdit} isUpdating={isUpdating} />
+            <UserTable users={users} onEdit={handleEdit} onGrantStarterCredit={(userId) => grantStarterCredit({ userId })} grantingUserId={grantingUserId} isUpdating={isUpdating} />
           )}
           <details className="rounded-lg border p-4 space-y-4"><summary className="cursor-pointer text-sm font-medium">{t("Credit, key and usage overview")}</summary><CreditOverviewPanel /><ApiKeyOverviewPanel /><UsageStatsPanel /></details>
         </TabsContent>

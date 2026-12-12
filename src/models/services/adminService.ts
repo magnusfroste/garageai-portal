@@ -17,6 +17,10 @@ export class AdminService {
     return adminRepository.checkIsAdmin();
   }
 
+  async grantStarterCredit(userId: string) {
+    return adminRepository.grantStarterCredit(userId);
+  }
+
   async repairLiteLLMUsers() {
     return adminRepository.repairLiteLLMUsers();
   }

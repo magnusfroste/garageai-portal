@@ -5,6 +5,7 @@ import { t, locale } from "@/i18n";
 import { formatCost, searchSummary, servedModelLabel } from "@/models/services/chatService";
 import { CopyIconButton, MarkdownContent } from "./MarkdownContent";
 import type { ChatAnswerMeta, ChatMessage, ChatSearchInfo } from "../types";
+import { OutOfCreditsCard } from "@/views/Dashboard/components/OutOfCreditsCard";
 
 const Dots = () => (
   <span className="inline-flex gap-1 align-middle">
@@ -145,9 +146,10 @@ interface Props {
   onEdit: (index: number, text: string) => void;
   /** Catalogue display name lookup for the served-model footer label. */
   modelDisplayName?: (id: string) => string | undefined;
+  outOfCredits?: string | null;
 }
 
-export const ChatMessageList = ({ messages, isStreaming, isReasoning, onRegenerate, onEdit, modelDisplayName }: Props) => (
+export const ChatMessageList = ({ messages, isStreaming, isReasoning, onRegenerate, onEdit, modelDisplayName, outOfCredits }: Props) => (
   <div className="mx-auto w-full max-w-[760px] space-y-6 px-4 pb-6 pt-6">
     {messages.map((msg, i) => {
       if (msg.role === "user") return <UserMessage key={i} msg={msg} disabled={isStreaming} onEdit={(text) => onEdit(i, text)} />;
@@ -176,5 +178,6 @@ export const ChatMessageList = ({ messages, isStreaming, isReasoning, onRegenera
         </div>
       );
     })}
+    {outOfCredits && <OutOfCreditsCard message={outOfCredits} />}
   </div>
 );

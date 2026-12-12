@@ -8,3 +8,5 @@ export const creditsText = (amount: string | number) => t("{n} credits", { n: am
 
 /** Single display conversion boundary; recorded USD spend is never repriced. */
 export const usdToCredits = (usd: number): number => usd;
+
+export const needsCreditWarning = (budgetRemaining: number): boolean => budgetRemaining < 0.50;

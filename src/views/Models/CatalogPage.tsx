@@ -15,6 +15,7 @@ import {
 import { formatTokens } from "@/models/services/reliabilityService";
 import type { CatalogFilters, CatalogModel, CatalogSort } from "@/models/types/catalog.types";
 import { CopyButton } from "./components/CopyButton";
+import { FreeBadge } from "./components/FreeBadge";
 import { FilterGroup, FilterOption, ViewToggle, type ViewMode } from "@/views/Shared/FilterPanel";
 import { t } from "@/i18n";
 
@@ -37,6 +38,7 @@ const ModelCard = ({ m }: { m: CatalogModel }) => (
     <div className="min-w-0 flex-1 space-y-1">
       <div className="flex flex-wrap items-center gap-2">
         <Link to={href(m)} className="text-base font-medium hover:text-primary">{m.name}</Link>
+        <FreeBadge {...fromPrice(m)} />
         {m.auto && <Badge variant="secondary" className="text-[10px]">{t("Recommended for coding tools")}</Badge>}
         {!m.available && <Badge variant="outline" className="text-[10px]">{t("Not available right now")}</Badge>}
       </div>
@@ -59,7 +61,7 @@ const ModelTable = ({ list }: { list: CatalogModel[] }) => (
       <tbody className="divide-y divide-border/50">
         {list.map((m) => { const c = modelContext(m), p = fromPrice(m); return (
           <tr key={m.name}>
-            <td className="px-3 py-2"><Link to={href(m)} className="font-mono text-primary hover:underline">{m.name}</Link>{m.auto && <div className="text-[10px] text-muted-foreground">{t("Recommended for coding tools")}</div>}</td>
+            <td className="px-3 py-2"><div className="flex flex-wrap items-center gap-2"><Link to={href(m)} className="font-mono text-primary hover:underline">{m.name}</Link><FreeBadge {...fromPrice(m)} /></div>{m.auto && <div className="text-[10px] text-muted-foreground">{t("Recommended for coding tools")}</div>}</td>
             <td className="px-3 py-2 text-xs">{modelAuthor(m.name) ?? "—"}</td>
             <td className="px-3 py-2 tabular-nums">{m.auto ? "—" : formatContext(c.value)}{c.varies && !m.auto && <span className="text-[10px] text-muted-foreground"> {t("varies")}</span>}</td>
             <td className="px-3 py-2 tabular-nums">{m.auto ? "—" : price(p.input)}</td>

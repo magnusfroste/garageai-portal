@@ -5,6 +5,7 @@ import { callerAddress } from "../_shared/callerAddress.ts";
 import { ensureLiteLLMUser } from "../_shared/litellmUsers.ts";
 import { getProxyBaseUrl } from "../_shared/proxyConfig.ts";
 import { handleClaim } from "./handler.ts";
+import { handleStarterCreditStatus } from "./status.ts";
 
 const BLOCKLIST_URL = "https://raw.githubusercontent.com/disposable-email-domains/disposable-email-domains/main/disposable_email_blocklist.conf";
 const BLOCKLIST_REFRESH_MS = 6 * 60 * 60 * 1000;
@@ -67,6 +68,26 @@ Deno.serve(async req => {
     const url = Deno.env.get("SUPABASE_URL") ?? "";
     const admin = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "");
     const auth = createClient(url, Deno.env.get("SUPABASE_ANON_KEY") ?? "");
+    if (req.method === "GET") {
+      const result = await handleStarterCreditStatus(req, {
+        authenticate: async jwt => {
+          const { data, error } = await auth.auth.getClaims(jwt);
+          return !error && typeof data?.claims?.sub === "string" ? data.claims.sub : null;
+        },
+        claimedAt: async userId => {
+          const { data, error } = await admin.from("profiles").select("starter_credit_claimed_at").eq("id", userId).maybeSingle();
+          if (error) throw error;
+          return data?.starter_credit_claimed_at ?? null;
+        },
+        latestRefusal: async (userId, since) => {
+          const { data, error } = await admin.from("starter_credit_refusals").select("reason").eq("user_id", userId).gte("created_at", since).order("created_at", { ascending: false }).limit(1).maybeSingle();
+          if (error) throw error;
+          return data?.reason ?? null;
+        },
+        now: Date.now,
+      });
+      return json(result.body, result.status);
+    }
     const result = await handleClaim(req, {
       secret: Deno.env.get("TURNSTILE_SECRET_KEY"),
       authenticate: async jwt => {

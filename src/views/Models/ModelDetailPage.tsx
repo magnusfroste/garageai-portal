@@ -19,6 +19,7 @@ import { formatNumber, formatPct, formatTokens } from "@/models/services/reliabi
 import type { GarageOffer } from "@/models/types/catalog.types";
 import { ProviderModelBadge } from "@/views/Models/components/ProviderModelBadge";
 import { ToolsBadge } from "@/views/Models/components/ToolsBadge";
+import { FreeBadge } from "@/views/Models/components/FreeBadge";
 import { CopyButton } from "./components/CopyButton";
 import { ModelSnippets } from "./components/ModelSnippets";
 import { t } from "@/i18n";
@@ -101,6 +102,7 @@ const ModelDetailPage = () => {
       <div className="space-y-4">
         <div className="flex flex-wrap items-center gap-3">
           <h1 className="text-2xl font-bold break-all">{m.name}</h1>
+          <FreeBadge input={from.input} output={from.output} />
           {m.privateModel && <ProviderModelBadge />}
           {m.supportsTools && <ToolsBadge />}
           {!m.available && <Badge variant="outline">{t("Not available right now")}</Badge>}
