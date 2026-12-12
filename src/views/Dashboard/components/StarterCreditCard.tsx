@@ -17,7 +17,7 @@ export function StarterCreditCard({ onClaimed }: { onClaimed?: () => void | Prom
     setError(null);
     try {
       const result = await claim.mutateAsync(token);
-      toast.success(`${result.credit} USD added to your account`);
+      toast.success(`${result.credit} credits added to your account`);
       await onClaimed?.();
     } catch (e) {
       const message = e instanceof Error ? e.message : "Starter credit is temporarily unavailable";
@@ -30,7 +30,7 @@ export function StarterCreditCard({ onClaimed }: { onClaimed?: () => void | Prom
   return <Card className="w-full max-w-lg">
     <CardHeader><CardTitle className="text-lg">Claim your starter credit</CardTitle></CardHeader>
     <CardContent className="space-y-4">
-      <p className="text-sm text-muted-foreground">Get {amount} USD in free credits. Confirm you're human to claim it.</p>
+      <p className="text-sm text-muted-foreground">Get {amount} free credits to try the models. Confirm you're human to claim it.</p>
       <TurnstileWidget onToken={setToken} resetKey={resetKey} />
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       <Button onClick={() => void submit()} disabled={!token || claim.isPending}>{claim.isPending ? "Claiming…" : "Claim credit"}</Button>
