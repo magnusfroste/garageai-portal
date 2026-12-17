@@ -13,13 +13,13 @@ const tone: Record<AdminGaragePresentation["status"], StatusTone> = {
 
 export const GarageStatusCell = ({ view }: { view: AdminGaragePresentation }) => (
   <div className="min-w-0 space-y-1">
-    <StatusBadge tone={tone[view.status]} label={t(view.label)} />
+    <StatusBadge tone={view.failingTests ? "danger" : tone[view.status]} label={t(view.label)} />
     {view.reason && (
       <Tooltip>
         <TooltipTrigger asChild>
-          <p className="max-w-[180px] truncate text-xs text-muted-foreground">{t(view.reason)}</p>
+          <p className="max-w-[180px] truncate text-xs text-muted-foreground">{view.failingTests ? view.reason : t(view.reason)}</p>
         </TooltipTrigger>
-        <TooltipContent className="max-w-xs">{t(view.reason)}</TooltipContent>
+        <TooltipContent className="max-w-xs">{view.failingTests ? view.reason : t(view.reason)}</TooltipContent>
       </Tooltip>
     )}
   </div>

@@ -25,3 +25,4 @@ test("admin blocks win over all operator and technical states across both tiers"
   expect(modelAvailability({ ...garage, disabled: true }, model)).toBe("Blocked by admin");
 });
 test("both tier identities derive from the same runtime model without canonical collisions", () => expect(modelTierIds("city", "moonshotai/kimi" )).toEqual(["city__moonshotai-kimi__pool", "city__moonshotai-kimi__dedicated"]));
+test("a model without a working route presents Not answering", () => expect(modelAvailability(garage, model, [tier("not_routed", "unhealthy")])).toBe("Not answering"));

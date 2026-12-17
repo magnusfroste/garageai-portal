@@ -16,6 +16,8 @@ export interface AdminGaragePresentation {
   offered: number;
   live: number;
   lastSeen: string | null;
+  /** Every offered model's latest acceptance test failed (also when the endpoint itself answers). */
+  failingTests?: boolean;
   bridgeVersion?: string | null;
   bridgeOutdated?: boolean;
   bridgeUpdate?: BridgeUpdateState;
@@ -26,7 +28,28 @@ const newest = (...values: Array<string | null | undefined>) => {
   return valid.sort((a, b) => new Date(b).getTime() - new Date(a).getTime())[0] ?? null;
 };
 
-export const presentAdminGarage = (garage: Garage, models: GarageModelRow[], now = Date.now()): AdminGaragePresentation => {
+export type AdminGarageTest = { passed: boolean; error?: string | null; http_status?: number | null; tested_at: string };
+
+/** Readable error from a stored test: the gateway's JSON message when there is one, else the raw text. */
+export const testErrorText = (test: Pick<AdminGarageTest, "error" | "http_status">): string => {
+  let text = (test.error ?? "").trim();
+  try { const parsed = JSON.parse(text); const message = parsed?.error?.message ?? parsed?.message; if (typeof message === "string" && message) text = message; } catch { /* plain text or cut-off JSON */ }
+  const cut = text.match(/"message"\s*:\s*"([^"]+)/);
+  if (text.startsWith("{") && cut) text = cut[1];
+  if (!text) text = test.http_status ? `HTTP ${test.http_status}` : "No error text recorded";
+  return text.length > 200 ? `${text.slice(0, 200)}…` : text;
+};
+
+/** The newest failed test when every offered model's latest test failed (inconclusive ones included); null otherwise. */
+export const allModelsFailing = (garageId: string, models: GarageModelRow[], tests?: Map<string, AdminGarageTest>): AdminGarageTest | null => {
+  const offered = models.filter((model) => model.offered);
+  if (!tests || !offered.length) return null;
+  const latest = offered.map((model) => tests.get(`${garageId}::${model.model}`));
+  if (latest.some((test) => !test || test.passed)) return null;
+  return (latest as AdminGarageTest[]).sort((a, b) => Date.parse(b.tested_at) - Date.parse(a.tested_at))[0];
+};
+
+export const presentAdminGarage = (garage: Garage, models: GarageModelRow[], now = Date.now(), tests?: Map<string, AdminGarageTest>): AdminGaragePresentation => {
   const offeredRows = models.filter((model) => model.offered);
   const live = offeredRows.filter((model) => model.installed && model.status === "live").length;
   const lastSeen = garage.connection_type === "endpoint"
@@ -42,6 +65,8 @@ export const presentAdminGarage = (garage: Garage, models: GarageModelRow[], now
   if (garage.mesh_connected === false) return { status: "offline", label: "Offline", reason: "Tunnel disconnected", attention: true, severity: 0, offered: offeredRows.length, live: 0, lastSeen };
   if (garage.runtime_ok === false) return { status: "offline", label: "Offline", reason: garage.runtime_error || "Runtime unavailable", attention: true, severity: 0, offered: offeredRows.length, live: 0, lastSeen };
   if (garage.status === "offline") return { status: "offline", label: "Offline", reason: "Garage is offline", attention: offeredRows.length > 0, severity: 0, offered: offeredRows.length, live: 0, lastSeen };
+  const failing = allModelsFailing(garage.id, models, tests);
+  if (failing) return { status: "degraded", label: "All models failing tests", reason: testErrorText(failing), attention: true, severity: 0, offered: offeredRows.length, live: 0, lastSeen, failingTests: true };
   if (!garage.terms_accepted_at) return { status: "degraded", label: "Degraded", reason: "Operator terms missing", attention: true, severity: 1, offered: offeredRows.length, live, lastSeen };
   if (failedModels) return { status: "degraded", label: "Degraded", reason: "An offered model failed testing", attention: true, severity: 1, offered: offeredRows.length, live, lastSeen };
   if (stale) return { status: "degraded", label: "Degraded", reason: "No signal for more than 15 min", attention: true, severity: 2, offered: offeredRows.length, live, lastSeen };

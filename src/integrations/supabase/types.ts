@@ -2589,6 +2589,16 @@ export type Database = {
         Returns: Json
       }
       garage_energy_summary: { Args: { _garage_id: string }; Returns: Json }
+      garage_latest_tests: {
+        Args: { p_garage_ids: string[] }
+        Returns: {
+          garage_id: string
+          model: string
+          passed: boolean
+          supports_tools: boolean
+          tested_at: string
+        }[]
+      }
       garage_offline_periods: {
         Args: { _limit?: number; _name: string }
         Returns: {

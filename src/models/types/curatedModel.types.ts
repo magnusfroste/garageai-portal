@@ -2,7 +2,7 @@ export interface CuratedModel {
   id: string;
   model_name: string | null;
   /** Admin block or automatic test, pause, or offer eligibility reason. */
-  disabled_reason?: "admin" | "failed_test" | "paused" | "not_offered" | null;
+  disabled_reason?: "admin" | "failed_test" | "paused" | "not_offered" | "not_routed" | null;
   provider: string;
   max_input_tokens: number | null;
   max_output_tokens: number | null;

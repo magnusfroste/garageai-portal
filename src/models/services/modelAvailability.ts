@@ -13,7 +13,7 @@ export function modelAvailability(garage: AvailabilityGarage | undefined, model:
   if (tiers.some(t => t.disabled_reason === "not_offered")) return "Not for sale";
   if (tiers.some(t => t.disabled_reason === "paused")) return "Garage paused";
   if (model?.status === "testing") return "Testing";
-  if (model?.status === "failed" || tiers.some(t => t.disabled_reason === "failed_test")) return "Not answering";
+  if (model?.status === "failed" || tiers.some(t => t.disabled_reason === "failed_test" || t.disabled_reason === "not_routed")) return "Not answering";
   if (garage?.runtime_ok === false || garage?.mesh_connected === false || garage?.status === "offline" || tiers.some(t => t.status === "unhealthy")) return "Not answering";
   if (model?.status === "live" || (!model && tiers.some(t => t.status === "healthy"))) return "For sale and answering";
   return "Testing";

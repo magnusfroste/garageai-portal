@@ -17,13 +17,17 @@ export function garageModelEligibility(
   garage: { disabled?: boolean; paused_by_admin?: boolean; paused_at?: string | null; agent_state?: unknown },
   current: { enabled: boolean; disabled_reason: string | null },
   passed?: boolean,
+  /** Will this tier get a market route in this sync run (fresh passing test, garage reachable)? */
+  routable = true,
 ): { enabled: boolean; disabled_reason: string | null } {
   if (current.disabled_reason === "admin") return { enabled: false, disabled_reason: "admin" };
   if (garage.disabled || garage.paused_by_admin) return { enabled: false, disabled_reason: "paused" };
   if (!model?.offered || !model.installed) return { enabled: false, disabled_reason: "not_offered" };
   if (!isGarageModelOffered(model) || garage.paused_at || garage.agent_state) return { enabled: false, disabled_reason: "paused" };
   if (passed === false) return { enabled: false, disabled_reason: "failed_test" };
-  if (current.disabled_reason === "not_offered" || current.disabled_reason === "paused" || (current.disabled_reason === "failed_test" && passed === true)) {
+  // No route this run: never leave the row enabled. A reason-less disabled row keeps its state.
+  if (!routable) return !current.enabled && current.disabled_reason == null ? current : { enabled: false, disabled_reason: "not_routed" };
+  if (current.disabled_reason === "not_offered" || current.disabled_reason === "paused" || current.disabled_reason === "not_routed" || (current.disabled_reason === "failed_test" && passed === true)) {
     return { enabled: true, disabled_reason: null };
   }
   return current;

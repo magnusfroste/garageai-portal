@@ -7,7 +7,7 @@ import { garageModelEligibility, isGarageModelOffered, type ModelOffer } from ".
 import { AUTO_CATALOG_ID, AUTO_TIER, autoCatalogRow } from "./autoRoute.ts";
 import { isProbeDeployment, isProbeName } from "./probeDeployments.ts";
 import { isPrivateDeployment } from './privateMachines.ts';
-import { GARAGE_SELECT, modelIdentities, identityOf, gatewayHealthy, deploymentId, isModelSellable, latestTests, reconcileGarageRouting, type RoutingGarage } from "./garageRouting.ts";
+import { GARAGE_SELECT, modelIdentities, identityOf, gatewayHealthy, deploymentId, isModelSellable, latestTests, reconcileGarageRouting, type RoutingGarage, type LatestTest } from "./garageRouting.ts";
 
 interface LiteLLMModelInfo {
   model_name: string;
@@ -41,14 +41,19 @@ export interface SyncResult {
   garageConnectivity: Record<string, "healthy" | "unhealthy" | "unknown">;
 }
 
-type CatalogueEligibility = { id: string; garage?: string | null; enabled: boolean; disabled_reason: string | null };
+type CatalogueEligibility = { id: string; garage?: string | null; enabled: boolean; disabled_reason: string | null; status?: string | null; supports_tools?: boolean | null };
 type OfferInventory = ModelOffer & { garage_id: string; model: string };
 type EligibilityGarage = RoutingGarage & { paused_by_admin?: boolean };
 
-/** Apply one offer/admin/test rule to live deployments and retained idle catalogue rows alike. */
+/**
+ * Apply one offer/admin/test rule to live deployments and retained idle catalogue rows alike.
+ * A row that gets no market route in this run is disabled ('failed_test' when the latest conclusive
+ * test failed, otherwise 'not_routed'), so the catalogue never shows a model nobody can call.
+ * `privateModels` = "garage_id::model" keys of provider-private models (never pooled).
+ */
 export async function syncGarageModelEligibility(
   admin: SupabaseClient, garages: EligibilityGarage[], inventory: OfferInventory[], rows: CatalogueEligibility[],
-  tests: Map<string, { passed: boolean; tested_at: number }>,
+  tests: Map<string, LatestTest>, privateModels: Set<string> = new Set(),
 ): Promise<Set<string>> {
   const byId = new Map(rows.map((r) => [r.id, r]));
   const sellable = new Set<string>();
@@ -58,15 +63,23 @@ export async function syncGarageModelEligibility(
     for (const model of new Set([...(g.models || []), ...models.keys()])) {
       const offer = models.get(model);
       const test = tests.get(`${g.id}::${model}`);
-      if (!g.paused_by_admin && isGarageModelOffered(offer) && isModelSellable(g, model, test)) sellable.add(`${g.name}::${model}`);
+      const sell = !g.paused_by_admin && isGarageModelOffered(offer) && isModelSellable(g, model, test);
+      if (sell) sellable.add(`${g.name}::${model}`);
       for (const tier of ["dedicated", "pool"] as const) {
         const id = deploymentId(g.name, model, tier);
         handled.add(id);
         const current = byId.get(id);
         if (!current) continue;
-        const next = garageModelEligibility(offer, g, current, test?.passed);
-        if (next.enabled !== current.enabled || next.disabled_reason !== current.disabled_reason) {
-          await admin.from("curated_models").update(next).eq("id", id).or("disabled_reason.is.null,disabled_reason.neq.admin");
+        const routable = sell && !(tier === "pool" && privateModels.has(`${g.id}::${model}`));
+        const next = garageModelEligibility(offer, g, current, test?.passed, routable);
+        const changed = next.enabled !== current.enabled || next.disabled_reason !== current.disabled_reason;
+        if (changed || (!next.enabled && current.status === "healthy")) {
+          // A disabled row is never shown as healthy; a restored row is routable, so it is healthy.
+          await admin.from("curated_models").update({ ...next, status: next.enabled ? "healthy" : "unhealthy" }).eq("id", id).or("disabled_reason.is.null,disabled_reason.neq.admin");
+        }
+        // Tool support comes from the latest passing acceptance test, for every row.
+        if (test?.supports_tools != null && current.supports_tools !== test.supports_tools) {
+          await admin.from("curated_models").update({ supports_tools: test.supports_tools }).eq("id", id);
         }
       }
     }
@@ -77,6 +90,16 @@ export async function syncGarageModelEligibility(
     }
   }
   return sellable;
+}
+
+/**
+ * Safety net after routing: an enabled garage tier row without a desired market route in this run
+ * is disabled as 'not_routed' in the same run (restored by the eligibility rule once it is routable).
+ */
+export async function disableUnroutedRows(admin: SupabaseClient, rows: Array<{ id: string; enabled: boolean; disabled_reason: string | null }>, routes: { has(id: string): boolean }): Promise<string[]> {
+  const ids = rows.filter((r) => r.enabled && !r.disabled_reason && r.id !== AUTO_CATALOG_ID && /__(dedicated|pool)$/.test(r.id) && !routes.has(r.id)).map((r) => r.id);
+  if (ids.length) await admin.from("curated_models").update({ enabled: false, disabled_reason: "not_routed", status: "unhealthy" }).in("id", ids).eq("enabled", true);
+  return ids;
 }
 
 async function checkModelHealth(base: string, modelName: string, authHeaders: Record<string, string>, timeoutMs = 8000): Promise<string> {
@@ -262,8 +285,10 @@ export async function syncModels(admin: SupabaseClient, opts: SyncOptions): Prom
     }
     if (idle.length) await admin.from("curated_models").update({ status: "unhealthy" }).in("id", idle);
   }
-  const { data: eligibilityRows } = await admin.from("curated_models").select("id, garage, enabled, disabled_reason");
-  const sellable = await syncGarageModelEligibility(admin, routingGarages, (inventory || []) as OfferInventory[], (eligibilityRows || []) as CatalogueEligibility[], tests);
+  const { data: eligibilityRows } = await admin.from("curated_models").select("id, garage, enabled, disabled_reason, status, supports_tools");
+  const identities = await modelIdentities(admin, routingGarages.map((g) => g.id));
+  const privateModels = new Set([...identities].filter(([, v]) => v.private).map(([k]) => k));
+  const sellable = await syncGarageModelEligibility(admin, routingGarages, (inventory || []) as OfferInventory[], (eligibilityRows || []) as CatalogueEligibility[], tests, privateModels);
   const { data: tierRows } = await admin.from("curated_models").select("id, enabled, disabled_reason");
   const enabledTiers = new Set(((tierRows || []) as Array<{ id: string; enabled: boolean; disabled_reason: string | null }>)
     .filter((r) => r.enabled && !r.disabled_reason).map((r) => r.id));
@@ -272,7 +297,8 @@ export async function syncModels(admin: SupabaseClient, opts: SyncOptions): Prom
     const id = deploymentId(g.name, model, tier);
     if (!((tierRows || []) as Array<{ id: string }>).some((r) => r.id === id) && sellable.has(`${g.name}::${model}`)) enabledTiers.add(id);
   }
-  const { routes, auto } = await reconcileGarageRouting(admin, routingGarages, sellable, enabledTiers);
+  const { routes, auto } = await reconcileGarageRouting(admin, routingGarages, sellable, enabledTiers, identities);
+  await disableUnroutedRows(admin, (tierRows || []) as Array<{ id: string; enabled: boolean; disabled_reason: string | null }>, routes);
   // The auto catalogue row follows what is actually routed; is_default and the HF link stay as the admin set them.
   {
     const { error } = await admin.from("curated_models").upsert(autoCatalogRow(auto.settings, auto.plan, auto.anyEntryHealthy, now), { onConflict: "id" });

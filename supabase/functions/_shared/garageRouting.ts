@@ -134,10 +134,23 @@ async function deleteDeployment(base: string, masterKey: string, id: string) {
   return res.ok;
 }
 
-/** Latest test per garage_id::model. */
+export type LatestTest = { passed: boolean; tested_at: number; supports_tools?: boolean | null };
+/**
+ * Latest conclusive test per garage_id::model, plus tool support from the latest passing test.
+ * Read through one SQL function so the result never depends on a row cap; the plain query is the fallback.
+ */
 export async function latestTests(admin: SupabaseClient, garageIds: string[]) {
-  const map = new Map<string, { passed: boolean; tested_at: number }>();
+  const map = new Map<string, LatestTest>();
   if (!garageIds.length) return map;
+  const rpc = typeof (admin as { rpc?: unknown }).rpc === "function"
+    ? await admin.rpc("garage_latest_tests", { p_garage_ids: garageIds }) : { data: null, error: { message: "rpc unavailable" } };
+  if (!rpc.error && Array.isArray(rpc.data)) {
+    for (const t of rpc.data as Array<{ garage_id: string; model: string; passed: boolean | null; tested_at: string | null; supports_tools: boolean | null }>) {
+      if (t.passed == null || !t.tested_at) continue;
+      map.set(`${t.garage_id}::${t.model}`, { passed: t.passed, tested_at: Date.parse(t.tested_at), supports_tools: t.supports_tools });
+    }
+    return map;
+  }
   const { data } = await admin.from("garage_model_tests").select("garage_id, model, passed, tested_at")
     .in("garage_id", garageIds).eq("inconclusive", false).order("tested_at", { ascending: false }).limit(5000);
   for (const t of (data || []) as Array<{ garage_id: string; model: string; passed: boolean; tested_at: string }>) {

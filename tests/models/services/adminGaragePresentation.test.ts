@@ -45,6 +45,32 @@ const model = (overrides: Partial<GarageModelRow> = {}): GarageModelRow => ({
   ...overrides,
 });
 
+describe("all models failing tests", () => {
+  const failed = (m: string, at: string, error: string | null, extra = {}) => [`garage-1::${m}`, { passed: false, error, http_status: 503, tested_at: at, ...extra }] as const;
+  const provider = garage({ connection_type: "endpoint", runtime_ok: true, mesh_connected: null });
+  test("shows a failing badge with the latest error, also for a provider whose endpoint answers", () => {
+    const tests = new Map([failed("a", "2026-10-07T21:00:00Z", "older"), failed("b", "2026-10-07T22:00:00Z", '{"error":{"message":"Incorrect API key (401)"}}', { inconclusive: true })]);
+    const view = presentAdminGarage(provider, [model({ model: "a" }), model({ model: "b" })], NOW, tests);
+    expect([view.label, view.reason, view.failingTests, view.attention, view.live]).toEqual(["All models failing tests", "Incorrect API key (401)", true, true, 0]);
+  });
+  test("one passing or untested offered model, or no offered model, shows no failing badge", () => {
+    const tests = new Map<string, { passed: boolean; error: string | null; tested_at: string }>([failed("a", "2026-10-07T22:00:00Z", "x"), ["garage-1::b", { passed: true, error: null, tested_at: "2026-10-07T22:00:00Z" }]]);
+    expect(presentAdminGarage(provider, [model({ model: "a" }), model({ model: "b" })], NOW, tests).failingTests).toBeUndefined();
+    expect(presentAdminGarage(provider, [model({ model: "a" }), model({ model: "c" })], NOW, tests).failingTests).toBeUndefined();
+    expect(presentAdminGarage(provider, [model({ model: "a", offered: false })], NOW, tests).failingTests).toBeUndefined();
+    expect(presentAdminGarage(provider, [model({ model: "a" })], NOW).failingTests).toBeUndefined();
+  });
+  test("offline and paused states keep their own label", () => {
+    const tests = new Map([failed("a", "2026-10-07T22:00:00Z", "x")]);
+    expect(presentAdminGarage(garage({ runtime_ok: false }), [model({ model: "a" })], NOW, tests).label).toBe("Offline");
+    expect(presentAdminGarage(garage({ paused_at: "2026-10-07T21:00:00Z" }), [model({ model: "a" })], NOW, tests).label).toBe("Paused");
+  });
+  test("cut-off gateway JSON still yields its message", () => {
+    const tests = new Map([failed("a", "2026-10-07T22:00:00Z", '{"error":{"message":"probe/x is temporarily unavailable","type":"internal_server_error","param":null,"co')]);
+    expect(presentAdminGarage(provider, [model({ model: "a" })], NOW, tests).reason).toBe("probe/x is temporarily unavailable");
+  });
+});
+
 describe("presentAdminGarage", () => {
   test("applies Disabled → Paused → Offline → Degraded → Live precedence", () => {
     expect(presentAdminGarage(garage({ disabled: true, paused_at: "2026-10-07T21:00:00Z", runtime_ok: false }), [], NOW).status).toBe("disabled");
