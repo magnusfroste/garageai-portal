@@ -22,6 +22,7 @@ import { useGarages, Garage, CreateGarageResult } from "../hooks/useGarages";
 import { t } from "@/i18n";
 import { Building2 } from "lucide-react";
 import { ProviderDialog } from "./ProviderDialog";
+import { ProviderEndpointDialog } from "./ProviderEndpointDialog";
 import { ProviderModelsDialog } from "./ProviderModelsDialog";
 import { ProviderTermsDialog } from "./ProviderTermsDialog";
 import { ProviderRegionDialog } from "./ProviderRegionDialog";
@@ -86,6 +87,7 @@ export const GaragePanel = () => {
   const { byGarage, setOffered, setAlias, pending } = useGarageModels(garages.map((g) => g.id));
   const [providerOpen, setProviderOpen] = useState(false);
   const [keyGarage, setKeyGarage] = useState<Garage | null>(null);
+  const [endpointGarage, setEndpointGarage] = useState<Garage | null>(null);
   const [newKey, setNewKey] = useState("");
   const { reliability } = useGarageReliability();
   const { locations } = useGarageLocations();
@@ -195,6 +197,7 @@ export const GaragePanel = () => {
     onRegion: setRegionGarage,
     onRetest: (garage) => { void handleRetest(garage); },
     onNewCredential: (garage) => garage.connection_type === "endpoint" ? (setNewKey(""), setKeyGarage(garage)) : handleNewToken(garage),
+    onEndpoint: setEndpointGarage,
     onTogglePaused: setPauseGarage,
     onToggleCanary: (garage) => { void garageRepository.setCanary(garage.id, !garage.canary).then(() => { invalidate(); toast({ title: t(garage.canary ? "Canary removed" : "Canary enabled") }); }, (e) => toast({ title: t("Could not change canary"), description: e instanceof Error ? e.message : t("Unknown error"), variant: "destructive" })); },
     onDelete: setDeleteGarage,
@@ -258,6 +261,7 @@ export const GaragePanel = () => {
       <GaragePauseDialog garage={pauseGarage ? garages.find(g => g.id === pauseGarage.id) ?? pauseGarage : null} admin onClose={() => setPauseGarage(null)} onDone={invalidate} />
       <GarageDetailSheet row={selectedRow} open={!!selectedGarage} onOpenChange={(open) => !open && setSelectedGarage(null)} pending={pending} onToggle={setOffered} onAlias={setAlias} onSaved={invalidate} />
       {modelsGarage && <ProviderModelsDialog garage={garages.find((g) => g.id === modelsGarage.id) ?? modelsGarage} models={byGarage.get(modelsGarage.id) ?? []} onClose={() => setModelsGarage(null)} onSaved={invalidate} />}
+      {endpointGarage && <ProviderEndpointDialog garage={garages.find((g) => g.id === endpointGarage.id) ?? endpointGarage} onClose={() => setEndpointGarage(null)} onSaved={invalidate} />}
       {regionGarage && <ProviderRegionDialog garage={garages.find((g) => g.id === regionGarage.id) ?? regionGarage} onClose={() => setRegionGarage(null)} onSaved={invalidate} />}
       {termsGarage && <ProviderTermsDialog garage={garages.find((g) => g.id === termsGarage.id) ?? termsGarage} onClose={() => setTermsGarage(null)} onSaved={invalidate} />}
       {priceGarage && <EditGaragePrices garage={priceGarage} models={byGarage.get(priceGarage.id) ?? []} onSaved={invalidate} open onOpenChange={(open) => !open && setPriceGarage(null)} hideTrigger />}

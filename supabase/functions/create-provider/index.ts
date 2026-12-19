@@ -6,6 +6,7 @@ import { modelIdError, storeRuntimeKey } from "../_shared/garageRouting.ts";
 import { registerGarage, type GarageRecord } from "../_shared/registerGarage.ts";
 import { termsAccepted, termsFields } from "../_shared/garageTerms.ts";
 import { toPublicResult } from "../_shared/acceptanceTest.ts";
+import { missingProviderModels, validateEndpointChangeUrl } from "./endpointUpdate.ts";
 
 const MODEL_RE = /^[A-Za-z0-9._:/-]{1,128}$/;
 const PRICE_KEYS = ["dedicated_input_cost_per_million", "dedicated_output_cost_per_million", "pool_input_cost_per_million", "pool_output_cost_per_million", "pool_cache_read_cost_per_million", "dedicated_cache_read_cost_per_million"] as const;
@@ -50,6 +51,50 @@ Deno.serve(async (req) => {
       if (!g || g.connection_type !== "endpoint") return json({ error: "Provider not found" }, 404);
       await storeRuntimeKey(admin, g.id, apiKey);
       return json({ ok: true });
+    }
+
+    // Mode: change an existing provider endpoint after proving the new address answers.
+    if (body.update_endpoint === true) {
+      const name = typeof body.name === "string" ? body.name.trim() : "";
+      const { data: garage, error: garageError } = await admin.from("garages").select("*").eq("name", name).maybeSingle();
+      if (garageError) throw garageError;
+      if (!garage || garage.connection_type !== "endpoint") return json({ error: "Provider not found" }, 404);
+
+      let url: string;
+      try { url = await validateEndpointChangeUrl(body.endpoint_url, { allowPort, blockedHosts: await blockedHosts(admin) }); } catch (e) { return bad((e as Error).message); }
+
+      let effectiveKey = apiKey;
+      if (!effectiveKey) {
+        const { data: secret, error: secretError } = await admin.from("garage_runtime_secrets").select("runtime_api_key").eq("garage_id", garage.id).maybeSingle();
+        if (secretError) throw secretError;
+        effectiveKey = (secret?.runtime_api_key as string | null | undefined) ?? undefined;
+      }
+
+      const availableModels: string[] = [];
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 8000);
+      try {
+        // Match list_only exactly: support both OpenAI-style Bearer and Anthropic-style x-api-key.
+        const res = await fetch(`${url}/models`, { redirect: "manual", signal: ctrl.signal, headers: effectiveKey ? { Authorization: `Bearer ${effectiveKey}`, "x-api-key": effectiveKey, "anthropic-version": "2023-06-01" } : {} });
+        if (res.status >= 300 && res.status < 400) { await res.body?.cancel(); return bad("Endpoint redirected; redirects are not followed"); }
+        if (!res.ok) { await res.body?.cancel(); return bad(`Endpoint returned HTTP ${res.status} for /models`); }
+        const data = await res.json().catch(() => null) as { data?: Array<{ id?: unknown }> } | null;
+        availableModels.push(...(data?.data || []).map((m) => m.id).filter((id): id is string => typeof id === "string" && MODEL_RE.test(id)).slice(0, 200));
+      } catch (e) {
+        return bad(e instanceof DOMException && e.name === "AbortError" ? "Endpoint timed out after 8 s" : "Could not reach endpoint");
+      } finally { clearTimeout(timer); }
+
+      const currentModels = Array.isArray(garage.models) ? garage.models.filter((model): model is string => typeof model === "string") : [];
+      const missingModels = missingProviderModels(currentModels, availableModels);
+      const oldHost = typeof garage.endpoint_url === "string" ? (() => { try { return new URL(garage.endpoint_url).hostname; } catch { return null; } })() : null;
+
+      const { data: updatedGarage, error: updateError } = await admin.from("garages").update({ endpoint_url: url }).eq("id", garage.id).select("*").single();
+      if (updateError || !updatedGarage) throw updateError || new Error("provider endpoint write failed");
+      if (apiKey) await storeRuntimeKey(admin, garage.id, apiKey);
+
+      const reg = await registerGarage(admin, updatedGarage as GarageRecord, { name, runtime: "openai", port: 443, models: currentModels, runtime_api_key: effectiveKey });
+      console.log("[create-provider] endpoint changed", { name, old_host: oldHost, new_host: new URL(url).hostname });
+      return json({ ok: true, endpoint_url: url, available_models: availableModels, acceptance: reg.acceptance.map(toPublicResult), catalog_synced: reg.catalog_synced, missing_models: missingModels });
     }
 
     // Mode: list models only. Our own gateway is allowed here (read-only), never for creation.

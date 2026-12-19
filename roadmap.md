@@ -1,5 +1,7 @@
 # Roadmap
 
+- [x] Admin provider endpoint changes: create-provider validates and probes the new endpoint before writes, preserves existing models/settings, re-registers with the effective key, and Supply shows acceptance/missing-model results. 611 tests pass/1 skip with the same 4 existing failures and 1 startup error; isolated menu/dialog/error/success checks passed. Only create-provider deployed; no shared backend files changed. Live signed-in save not checked because no matching admin account was available.
+
 - [x] Catalogue no longer keeps unrouted models: migration 0112 (not_routed reason, garage_latest_tests lookup), same-run disable of failed/unrouted rows, supports_tools filled from latest passing test, admin "All models failing tests" badge; importing functions deployed.
 
 - [x] New-user credits/keys/chat path: explanatory persisted refusals, confirmed admin grants, reordered checklist, key examples/tests, shared 402 cards, low-balance warning, credit-gated show-once default keys and Free badges. Four functions deployed; 597 tests pass/1 skip with the same 4 existing failures and 1 startup error; typecheck clean. Isolated desktop browser checks passed without live writes; anonymous deployed-function checks return 401. No shared backend files changed.

@@ -126,6 +126,14 @@ export interface ProviderResult {
   garage: { name: string; display_name: string; endpoint_url: string };
   acceptance: Array<{ model: string; passed: boolean; error?: string | null }>;
 }
+export interface ProviderEndpointResult {
+  ok: boolean;
+  endpoint_url: string;
+  available_models: string[];
+  missing_models: string[];
+  acceptance: Array<{ model: string; passed: boolean; error?: string | null }>;
+  catalog_synced: boolean;
+}
 
 export const garageRepository = {
   setPrices: (name: string, prices: ProviderPrices, model_prices?: ModelCacheReadPrices[]) => invoke<{ ok: boolean; routing_synced: boolean }>("set-garage-prices", { name, prices, model_prices }),
@@ -137,6 +145,9 @@ export const garageRepository = {
 
   updateProviderKey: (name: string, api_key: string) =>
     invoke<{ ok: boolean }>("create-provider", { update_key: true, name, api_key }),
+
+  updateProviderEndpoint: (name: string, endpoint_url: string, api_key?: string) =>
+    invoke<ProviderEndpointResult>("create-provider", { update_endpoint: true, name, endpoint_url, api_key }),
 
   /** RLS returns only the caller's garages (admins see all). */
   async listOwn(userId: string): Promise<GarageRow[]> {

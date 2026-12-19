@@ -27,6 +27,7 @@ export interface GarageActionHandlers {
   onRegion: (garage: Garage) => void;
   onRetest: (garage: Garage) => void;
   onNewCredential: (garage: Garage) => void;
+  onEndpoint: (garage: Garage) => void;
   onTogglePaused: (garage: Garage) => void;
   onToggleCanary: (garage: Garage) => void;
   onDelete: (garage: Garage) => void;

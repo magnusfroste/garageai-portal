@@ -1,4 +1,4 @@
-import { Ban, Globe, FileSignature, Bird, ListChecks, Coins, FlaskConical, KeyRound, MoreHorizontal, Play, Trash2 } from "lucide-react";
+import { Ban, Globe, FileSignature, Bird, ListChecks, Coins, FlaskConical, KeyRound, Link2, MoreHorizontal, Play, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import type { Garage } from "../../hooks/useGarages";
@@ -21,6 +21,7 @@ export const GarageActionsMenu = ({ garage, actions }: { garage: Garage; actions
         <FlaskConical className="mr-2 h-4 w-4" />{t(actions.retesting === garage.name ? "Testing..." : "Retest")}
       </DropdownMenuItem>
       <DropdownMenuItem onSelect={() => actions.onNewCredential(garage)}><KeyRound className="mr-2 h-4 w-4" />{t(garage.connection_type === "endpoint" ? "Update API key" : "New token (advanced)")}</DropdownMenuItem>
+      {garage.connection_type === "endpoint" && <DropdownMenuItem onSelect={() => actions.onEndpoint(garage)}><Link2 className="mr-2 h-4 w-4" />{t("Change endpoint")}</DropdownMenuItem>}
       <DropdownMenuSeparator />
       <DropdownMenuItem onSelect={() => actions.onTogglePaused(garage)}>
         {garage.paused_by_admin ? <Play className="mr-2 h-4 w-4" /> : <Ban className="mr-2 h-4 w-4" />}{t(garage.paused_by_admin ? "Unblock garage" : "Block garage")}
