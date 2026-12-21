@@ -9,12 +9,13 @@ import { StarterCreditRefusalError, type StarterCreditRefusal } from "@/data/rep
 import { ContactSupportLink } from "@/views/Support/SupportProvider";
 
 export function StarterCreditCard({ onClaimed }: { onClaimed?: () => void | Promise<void> }) {
-  const { amount, eligible, refusal: savedRefusal, claim } = useStarterCredit();
+  const { amount, eligible, refusal: savedRefusal, claimedAt, status, claim } = useStarterCredit();
   const [token, setToken] = useState<string | null>(null);
   const [resetKey, setResetKey] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [sessionRefusal, setSessionRefusal] = useState<StarterCreditRefusal | null>(null);
   const refusal = sessionRefusal ?? savedRefusal;
+  if (claimedAt || status.isLoading) return null;
   if (!eligible && !refusal) return null;
 
   const submit = async () => {

@@ -21,6 +21,13 @@ describe("starter credit status", () => {
   it("returns claim state without a refusal", async () => {
     expect(await handleStarterCreditStatus(request(), deps(null))).toEqual({ status: 200, body: { starter_credit_claimed_at: null, refused: false, refusal: null } });
   });
+  it("ignores a recent network refusal after credit is claimed or granted", async () => {
+    const claimedAt = "2026-12-12T11:00:00Z";
+    expect(await handleStarterCreditStatus(request(), { ...deps("ip_claimed_24h"), claimedAt: async () => claimedAt })).toEqual({
+      status: 200,
+      body: { starter_credit_claimed_at: claimedAt, refused: false, refusal: null },
+    });
+  });
   it("explains only network and unconfirmed-email refusals", async () => {
     expect((await handleStarterCreditStatus(request(), deps("ip_claimed_24h"))).body.refusal).toEqual({ reason: "ip_claimed_24h", message: IP_CLAIMED_BODY.message });
     expect((await handleStarterCreditStatus(request(), deps("email_unconfirmed"))).body.refusal).toEqual({ reason: "email_unconfirmed", message: EMAIL_UNCONFIRMED_BODY.message });

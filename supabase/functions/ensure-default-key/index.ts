@@ -4,7 +4,7 @@ import { accountTermsAccepted, ACCOUNT_TERMS_ERROR_CODE } from "../_shared/accou
 import { createPortalKey } from "../_shared/portalKeys.ts";
 import { getProxyBaseUrl } from "../_shared/proxyConfig.ts";
 import { resolveUserBudget } from "../_shared/userBudget.ts";
-import { defaultKeyCreditAllowed } from "./eligibility.ts";
+import { defaultKeyCreditAllowed, defaultKeyRefusalApplies } from "./eligibility.ts";
 
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
 
@@ -22,14 +22,14 @@ Deno.serve(async (req) => {
 
   const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
   const [profileResult, amountResult, refusalResult] = await Promise.all([
-    admin.from("profiles").select("id, litellm_user_id, starting_credit_usd, purchased_credits_usd").eq("id", user.id).single(),
+    admin.from("profiles").select("id, litellm_user_id, starting_credit_usd, purchased_credits_usd, starter_credit_claimed_at").eq("id", user.id).single(),
     admin.from("admin_settings").select("value").eq("key", "default_user_budget_usd").maybeSingle(),
     admin.from("starter_credit_refusals").select("id").eq("user_id", user.id).gte("created_at", since).limit(1),
   ]);
   if (profileResult.error || amountResult.error || refusalResult.error || !profileResult.data) return json({ error: "key_create_failed" }, 503);
   const profile = profileResult.data;
   const starterAmount = Number(amountResult.data?.value ?? 0);
-  const refused = (refusalResult.data?.length ?? 0) > 0;
+  const refused = defaultKeyRefusalApplies(profile.starter_credit_claimed_at, (refusalResult.data?.length ?? 0) > 0);
   let budgetRemaining: number | null = null;
   if (!refused && starterAmount !== 0) {
     if (profile.litellm_user_id) {

@@ -1,6 +1,6 @@
 import { describe, expect, it, mock } from "bun:test";
 import { defaultKeyDisplayAvailable, defaultKeyTimingAllowed } from "@/models/services/defaultKeyTiming";
-import { defaultKeyCreditAllowed } from "../../supabase/functions/ensure-default-key/eligibility";
+import { defaultKeyCreditAllowed, defaultKeyRefusalApplies } from "../../supabase/functions/ensure-default-key/eligibility";
 import { setupChecklistSteps } from "@/models/services/setupChecklist";
 import { FIRST_CHAT_PATH } from "@/models/services/firstChatService";
 import { GATEWAY_BASE_URL, KEY_TEST_PROMPT, keySetupExamples, testGatewayKey } from "@/models/services/keySetup";
@@ -24,6 +24,10 @@ describe("new-user credit and key timing", () => {
     expect(defaultKeyDisplayAvailable("/dashboard", true)).toBe(false);
     expect(defaultKeyDisplayAvailable("/dashboard/keys", true)).toBe(true);
     expect(defaultKeyDisplayAvailable("/dashboard/credits", false)).toBe(true);
+  });
+  it("ignores a recent refusal for an account whose credit was claimed or granted", () => {
+    expect(defaultKeyRefusalApplies(null, true)).toBe(true);
+    expect(defaultKeyRefusalApplies("2026-12-12T11:00:00Z", true)).toBe(false);
   });
   it("uses the same credit gate in the key function", () => {
     expect(defaultKeyCreditAllowed({ starterAmount: 5, refused: false, budgetRemaining: 0 })).toBe(false);

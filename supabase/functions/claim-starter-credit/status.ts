@@ -23,9 +23,9 @@ export async function handleStarterCreditStatus(req: Request, deps: StatusDepend
   const since = new Date(deps.now() - 24 * 60 * 60 * 1000).toISOString();
   const [claimedAt, latestReason] = await Promise.all([deps.claimedAt(userId), deps.latestRefusal(userId, since)]);
   let refusal: StarterCreditStatus["refusal"] = null;
-  if (latestReason === "ip_claimed_24h") refusal = { reason: latestReason, message: IP_CLAIMED_BODY.message };
-  else if (latestReason === "email_unconfirmed") refusal = { reason: latestReason, message: EMAIL_UNCONFIRMED_BODY.message };
-  else if (latestReason) refusal = { reason: null, message: NOT_ELIGIBLE_BODY.message };
+  if (!claimedAt && latestReason === "ip_claimed_24h") refusal = { reason: latestReason, message: IP_CLAIMED_BODY.message };
+  else if (!claimedAt && latestReason === "email_unconfirmed") refusal = { reason: latestReason, message: EMAIL_UNCONFIRMED_BODY.message };
+  else if (!claimedAt && latestReason) refusal = { reason: null, message: NOT_ELIGIBLE_BODY.message };
 
-  return { status: 200, body: { starter_credit_claimed_at: claimedAt, refused: !!latestReason, refusal } };
+  return { status: 200, body: { starter_credit_claimed_at: claimedAt, refused: !claimedAt && !!latestReason, refusal } };
 }

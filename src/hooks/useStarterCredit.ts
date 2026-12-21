@@ -26,6 +26,7 @@ export function useStarterCredit() {
     status,
     refusal,
     refused: status.data?.refused ?? false,
+    claimedAt: status.data?.starter_credit_claimed_at ?? null,
     eligible: !!userId && starterCreditService.canClaim(status.data?.starter_credit_claimed_at, amount, !!refusal),
     claim,
   };
